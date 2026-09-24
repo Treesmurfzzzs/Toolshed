@@ -64,7 +64,7 @@ holds the standing rules.
 ## First steps on resume
 
 1. `python -m pytest tests -q` - expect all pass.
-2. Git repo initialised with `.gitignore`; nothing committed yet.
+2. Code lives in the private repo https://github.com/Treesmurfzzzs/Toolshed (branch `main`).
 3. Ask Tree what's next: Phase 7 (plugins), extra backends, or Phase 9 docs. Optional: an `out_dir` for
    app_packager so builds can go to D: (currently always `<project>/dist` and `/release`).
 
