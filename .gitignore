@@ -1,0 +1,13 @@
+# runtime output (CLAUDE.md: never commit)
+logs/
+state/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# app_packager output
+build/
+dist/
+release/

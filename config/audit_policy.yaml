@@ -1,0 +1,7 @@
+# Retention, log level, and query index policy for audit_logger.
+# Pending Phase 2 - placeholder schema only, no live values.
+
+audit:
+  retention_days: 90
+  log_level: info
+  index_by: [user, machine, time]

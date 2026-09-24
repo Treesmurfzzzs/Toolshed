@@ -1,0 +1,9 @@
+# Inventory of local/remote machines: host, user, auth method, tags.
+# Pending Phase 2 - placeholder schema only, no live values.
+
+machines:
+  - name: example-host
+    host: 0.0.0.0
+    user: ""
+    auth: ssh_key | password
+    tags: []

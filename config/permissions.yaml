@@ -1,0 +1,43 @@
+# Toolshed permission matrix - read by permission_guard (requires PyYAML).
+#
+# Default deny: an actor with no matching role, or a skill that isn't in its
+# role's allowed_skills, is refused. allowed_targets is optional - leave it
+# empty to allow any target for the listed skills, or list machine /
+# hypervisor / cluster names (or "local") to restrict them.
+#
+# members are OS usernames (matched case-insensitively). The launcher and
+# toolshed.py use your login name as the actor unless --actor is given.
+
+roles:
+  - name: local-operator
+    members: [Tree]
+    allowed_skills:
+      - filesystem_ops
+      - terminal_exec
+      - process_manager
+      - system_profile
+      - session_dispatch
+      - sandbox_exec
+      - audit_logger
+      - restricted_exec
+      - shared_store
+      - app_packager
+    allowed_targets: []
+
+  # Remote, VM and cluster control. Add yourself to members once
+  # machines.yaml / hypervisors.yaml / clusters.yaml hold real entries.
+  - name: infra-operator
+    members: []
+    allowed_skills:
+      - remote_shell
+      - remote_filesystem
+      - remote_monitor
+      - remote_service_manager
+      - hypervisor_manager
+      - vm_lifecycle
+      - vm_remote_access
+      - cluster_node_discovery
+      - cluster_job_dispatch
+      - cluster_health_monitor
+      - cluster_sync
+    allowed_targets: []

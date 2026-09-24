@@ -1,0 +1,8 @@
+# Inventory of hypervisor hosts: type, endpoint, credentials reference.
+# Pending Phase 2 - placeholder schema only, no live values.
+
+hypervisors:
+  - name: example-hv
+    type: kvm | proxmox | vsphere
+    endpoint: ""
+    credentials_ref: ""

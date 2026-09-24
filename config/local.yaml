@@ -1,0 +1,15 @@
+# Local machine config for local_agent skills (filesystem_ops, terminal_exec,
+# process_manager, system_profile). Pending Phase 2 scope - placeholder
+# values only; set sandbox_roots to the real paths this machine may touch.
+
+local:
+  sandbox_roots:
+    - D:/toolshed_sandbox   # isolated drive (was ~/toolshed_sandbox until 2026-09-25)
+  max_file_size_mb: 50
+  max_exec_timeout: 30
+  shell: bash
+  denylist_patterns: []
+  process_owner_check: true
+  max_tracked_processes: 100
+  profile_cache_ttl_sec: 10
+  offload_duration_threshold_sec: 60

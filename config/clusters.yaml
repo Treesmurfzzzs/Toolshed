@@ -1,0 +1,8 @@
+# Inventory of clusters: scheduler type, endpoint, node list.
+# Pending Phase 2 - placeholder schema only, no live values.
+
+clusters:
+  - name: example-cluster
+    scheduler: kubernetes | nomad | slurm
+    endpoint: ""
+    nodes: []

@@ -1,0 +1,15 @@
+# Safety-domain settings (safety_agent skills).
+
+safety:
+  # restricted_exec: commands it may run, as an argument vector, never through
+  # a shell. An allowlist, not a denylist - a denylist only lists what you
+  # thought of. Everything here is read-only by default; add with care.
+  # Deliberately NOT included: python/node/any interpreter (running a script
+  # is arbitrary code execution, whatever directory it runs in).
+  restricted_commands: [ls, cat, head, tail, wc, find, grep, echo, pwd, git, hostname, whoami, where, which]
+  # git is limited to subcommands that can't change history or reach the network.
+  restricted_git_subcommands: [status, log, diff, show, branch, ls-files, rev-parse, blame]
+  # Where restricted_exec may run and which paths its arguments may name.
+  # Empty = use local.sandbox_roots from local.yaml.
+  restricted_roots: []
+  restricted_timeout_sec: 30
