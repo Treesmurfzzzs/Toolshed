@@ -14,9 +14,9 @@ holds the standing rules.
 | 5 Skills implementation | done | 22 scripts, stdlib-only |
 | 6 Agents implementation | done | `agents/runtime/toolshed_runtime.py` + `toolshed.py` CLI |
 | extra | done | desktop launcher, Claude Code deploy, imports from other projects, opt-in observation hook |
-| 7 Plugins | not started, needs approval | `plugins/*.md` are specs only |
-| 8 Testing | **done (first pass)** | `tests/`: 91 tests, unittest (pytest optional), isolated temp root; all pass. The 4 bugs it found are fixed |
-| 9 Docs + examples | partial | QUICK_START + IMPORTS written; ARCHITECTURE/SKILL_PROTOCOLS/AGENT_PATTERNS/SAFETY_MODEL and `examples/` are stubs |
+| 7 Plugins | **done** | `plugins/*.py`: terminal, filesystem, remote_access, hypervisor_api, cluster_api over `dispatch()` |
+| 8 Testing | **done** | `tests/`: 140 tests (unittest, pytest optional), isolated temp root; live SSH test opt-in via TOOLSHED_LIVE_MACHINE |
+| 9 Docs + examples | **done** | ARCHITECTURE, SAFETY_MODEL, SKILL_PROTOCOLS, AGENT_PATTERNS, 4 example playbooks |
 
 ## Skills (22)
 
@@ -39,38 +39,42 @@ holds the standing rules.
   -> `sandbox_exec` if Docker is reachable else `restricted_exec` (never an unsandboxed shell), retries only
   for read-only calls, audit + `logs/events.jsonl` + `logs/state_registry.json` (locked, atomic).
 - Deployed Claude Code skills call `toolshed.py run`, never the scripts, so permissions/audit always apply.
-- `config/permissions.yaml`: role `local-operator` (members [Tree]) = local skills + restricted_exec;
-  role `infra-operator` (remote/VM/cluster) has no members yet.
+- `config/permissions.yaml`: `local-operator` [Tree] = local skills + restricted_exec; `infra-operator` [Tree] =
+  remote/VM/cluster skills, `allowed_targets: [wsl-ubuntu, wsl-kvm, wsl-k3s]`. Roles union.
+- `sandbox_exec` fails closed without Docker (it used to run the "untrusted" command on the host).
+- Remote access is key-only with Toolshed's own `state/known_hosts`; hypervisor/cluster CLIs can run on a
+  machine over SSH via `via:` (Windows has no virsh/kubectl).
 - `process_manager` reports `state` (not `status`) and treats zombies as dead (some inits never reap).
+- Sandbox on `D:/toolshed_sandbox`, app_packager output under `D:/toolshed_builds` (`local.yaml`).
 
-## Verified vs. not
+## Verified vs. not (as of 2026-09-25)
 
-- Verified on Linux (cloud sandbox): all local + safety skills, runtime allow/deny/routing/retry, deploy +
-  undeploy, hook install/uninstall round-trip, launcher rendered under Xvfb, app_packager built a real exe,
-  concurrency (30/30 store writes, 60/60 audit lines).
-- Verified on Windows 10 / Python 3.14 (2026-09-25, Claude Code): `check`, `system_profile`, py_compile of
-  every file, full test suite. Fixed: uptime was always null on Windows; `check --fix` creates the sandbox.
-- Launcher verified on Windows (2026-09-25): `Install Desktop Shortcut.bat` made `Desktop\Toolshed.lnk`,
-  the launcher opens from it and "Run in terminal" opens cmd.
-- Fixed after Phase 8 (2026-09-25): restricted_exec drive-relative path escape (`C:x` / `D:x` args now
-  checked against the sandbox), backslash-preserving `command` splitting on Windows, working no-PyYAML
-  config parser (filesystem_ops now shares it), UTF-8 text I/O in filesystem_ops/config/permission_guard.
-- Sandbox moved to `D:/toolshed_sandbox` (isolated drive; `~/toolshed_sandbox` on C: left in place, empty).
-  All 22 skills + index deployed to `~/.claude/skills` via `toolshed.py deploy`. Verified in the launcher:
-  Environment shows the D: sandbox ok, a UTF-8 filesystem_ops write to D: succeeds, and restricted_exec
-  `cat C:toolshed_escape_probe.txt` is refused with ERR_PERMISSION_DENIED.
-- Never run against real SSH hosts, hypervisors or clusters (none were available).
+- Windows 10 / Python 3.14, live through `dispatch()`: system_profile, filesystem_ops (UTF-8, sandbox
+  refusals), restricted_exec, untrusted terminal_exec routing, process_manager start/status/stop (tree kill),
+  shared_store, audit_logger, app_packager (built, released, zipped and ran an exe on D:), sandbox_exec refusal,
+  permission denials. Launcher: opens from the desktop shortcut, Run / Run in terminal work, D: write and
+  sandbox-escape refusal checked in the UI. 23 Claude Code skills deployed.
+- Remote/VM/cluster: every code path tested hermetically (ssh/scp commands asserted, real ssh/scp binaries
+  run against a closed port). **Not yet run against a live host**: the WSL SSH server isn't installed
+  (see Open items).
+- Linux (earlier cloud session): local + safety skills, launcher under Xvfb, concurrency.
 
 ## First steps on resume
 
-1. `python -m pytest tests -q` - expect all pass.
-2. Code lives in the private repo https://github.com/Treesmurfzzzs/Toolshed (branch `main`).
-3. Ask Tree what's next: Phase 7 (plugins), extra backends, or Phase 9 docs. Optional: an `out_dir` for
-   app_packager so builds can go to D: (currently always `<project>/dist` and `/release`).
+1. `python -m pytest tests -q` - expect all pass (1 skip = live SSH test).
+2. Repo: https://github.com/Treesmurfzzzs/Toolshed (private, branch `main`).
+3. If Tree has run `python deploy/wsl_remote_setup.py [--with-kvm] [--with-k3s]`: open a WSL window, then
+   `TOOLSHED_LIVE_MACHINE=wsl-ubuntu python -m pytest tests/test_remote.py -k Live` and try
+   `examples/*.md` against wsl-kvm / wsl-k3s; fix what breaks.
 
 ## Open items
 
+- **WSL remote target needs Tree**: Claude Code's auto-mode blocked Claude from installing an SSH server
+  (persistence). Tree runs `python deploy/wsl_remote_setup.py` (idempotent, key-only, scoped sudo for
+  `toolshed-demo` only); `--with-kvm` adds libvirt + a 64 MB test VM, `--with-k3s` adds k3s (downloads
+  from get.k3s.io). WSL idles out: keep a WSL window open while using it.
+- No Docker on this PC: `sandbox_exec` always refuses; untrusted shell goes to `restricted_exec`.
 - 13th_State_Hierarchy security finding (reported, not fixed - that repo has its own rules): its Quaestor
   shell allowlist includes `python`, and `find -exec` / `git diff --output=` pass its checks.
-- Config inventories (`machines/hypervisors/clusters.yaml`) still hold `example-*` placeholders.
-- `docs/` stubs and `examples/` playbooks pending (Phase 9).
+- Orchestration beyond the state registry/events (event loop, allocator, failure recovery) is spec only.
+- `~/toolshed_sandbox` on C: is an empty leftover from before the D: move.

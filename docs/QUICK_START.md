@@ -45,6 +45,7 @@ Skills imported from other projects are listed in `docs/IMPORTS.md`.
 ## How a run works
 
 `toolshed.py run` -> `agents/runtime/toolshed_runtime.py dispatch()`:
-permission_guard (deny = stop) -> route (untrusted `terminal_exec` goes to `sandbox_exec`) -> run the skill script
+permission_guard (deny = stop) -> route (untrusted `terminal_exec` goes to `sandbox_exec` with Docker, else
+`restricted_exec`) -> run the skill script
 (read-only calls retry on timeout) -> audit log (`logs/audit.log.jsonl`), events (`logs/events.jsonl`) and state
 registry (`logs/state_registry.json`) -> JSON result with a `_meta` block.
