@@ -16,20 +16,23 @@ def run(req):
     machine, get_err = tc.get_entry("machines.yaml", "machines", machine_name)
     if get_err:
         return tc.err(tc.ERR_INVALID_INPUT, get_err)
-    host, user = machine.get("host"), machine.get("user")
-    ssh_target = f"{user}@{host}" if user else host
+    auth_err = tc.machine_auth_error(machine)
+    if auth_err:
+        return tc.err(tc.ERR_NOT_IMPLEMENTED, auth_err)
+    if not tc.which("ssh"):
+        return tc.err(tc.ERR_NOT_IMPLEMENTED, "ssh client not found on this machine")
 
     if mode == "tail_log":
         if not target_arg:
             return tc.err(tc.ERR_INVALID_INPUT, "target (log path) is required for tail_log")
-        out, err_out, code = tc.run_cmd(["ssh", ssh_target, f"tail -n 200 {shlex.quote(target_arg)}"], timeout=30)
+        out, err_out, code = tc.run_cmd(tc.ssh_args(machine, f"tail -n 200 {shlex.quote(target_arg)}"), timeout=30)
         if code != 0:
             return tc.err(tc.ERR_INVALID_INPUT, err_out or "tail failed")
         return tc.ok(stream_handle=None, metrics_snapshot=None, lines=out.splitlines())
 
     if mode == "metrics":
         cmd = "uptime && echo --- && free -m && echo --- && df -h"
-        out, err_out, code = tc.run_cmd(["ssh", ssh_target, cmd], timeout=30)
+        out, err_out, code = tc.run_cmd(tc.ssh_args(machine, cmd), timeout=30)
         if code != 0:
             return tc.err(tc.ERR_INVALID_INPUT, err_out or "metrics collection failed")
         return tc.ok(stream_handle=None, metrics_snapshot=out)
@@ -37,8 +40,11 @@ def run(req):
     if mode == "watch_process":
         if not target_arg:
             return tc.err(tc.ERR_INVALID_INPUT, "target (process name) is required for watch_process")
-        cmd = f"ps aux | grep -i {shlex.quote(target_arg)} | grep -v grep"
-        out, err_out, code = tc.run_cmd(["ssh", ssh_target, cmd], timeout=30)
+        # pgrep never matches itself; exit 1 just means "no match"
+        cmd = f"pgrep -a -i -f -- {shlex.quote(target_arg)} || true"
+        out, err_out, code = tc.run_cmd(tc.ssh_args(machine, cmd), timeout=30)
+        if code != 0:
+            return tc.err(tc.ERR_INVALID_INPUT, err_out or "process lookup failed")
         return tc.ok(stream_handle=None, metrics_snapshot=None, matches=out.splitlines())
 
 

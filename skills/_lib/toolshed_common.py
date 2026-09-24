@@ -8,6 +8,7 @@ plainly rather than guessing at a fragile parse.
 """
 import json
 import os
+import shlex
 import subprocess
 import sys
 import time
@@ -109,9 +110,76 @@ def get_entry(filename, list_key, name):
     return None, f"{name!r} not found in {filename}"
 
 
-def run_cmd(args, timeout=None, input_text=None):
+def _ssh_options(machine):
+    """Non-interactive options shared by ssh and scp. Key auth only: BatchMode
+    makes a missing key fail fast instead of waiting on a password prompt."""
+    opts = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+            # first contact records the host key in Toolshed's own file (never
+            # the user's ~/.ssh/known_hosts); a *changed* key is still refused
+            "-o", "StrictHostKeyChecking=accept-new",
+            "-o", f"UserKnownHostsFile={(toolshed_root() / 'state' / 'known_hosts').as_posix()}"]
+    if machine.get("identity_file"):
+        opts += ["-o", "IdentitiesOnly=yes", "-i", str(Path(machine["identity_file"]).expanduser())]
+    return opts
+
+
+def ssh_target(machine):
+    host, user = machine.get("host"), machine.get("user")
+    return f"{user}@{host}" if user else host
+
+
+def machine_auth_error(machine):
+    """None if Toolshed can reach this machine non-interactively, else why not."""
+    if not machine.get("host"):
+        return "machine has no host in machines.yaml"
+    if machine.get("auth", "ssh_key") != "ssh_key":
+        return f"auth {machine.get('auth')!r} not supported; Toolshed uses key auth only (auth: ssh_key)"
+    return None
+
+
+def ssh_args(machine, remote_command):
+    (toolshed_root() / "state").mkdir(parents=True, exist_ok=True)
+    port = ["-p", str(machine["port"])] if machine.get("port") else []
+    return ["ssh"] + _ssh_options(machine) + port + [ssh_target(machine), remote_command]
+
+
+def scp_args(machine, source, dest):
+    """source/dest: a local path, or ("remote", path) for the machine side."""
+    (toolshed_root() / "state").mkdir(parents=True, exist_ok=True)
+    port = ["-P", str(machine["port"])] if machine.get("port") else []
+
+    def spec(p):
+        return f"{ssh_target(machine)}:{p[1]}" if isinstance(p, tuple) else p
+    return ["scp", "-q"] + _ssh_options(machine) + port + [spec(source), spec(dest)]
+
+
+def run_backend(entry, args, timeout=None, input_text=None):
+    """Run a backend CLI (virsh, kubectl, ...) for a hypervisors/clusters.yaml
+    entry: locally, or - when the entry has `via: <machines.yaml name>` - on
+    that machine over SSH (stdin is forwarded). `via` is a transport chosen in
+    config; the permission check is on the hypervisor/cluster itself."""
+    via = entry.get("via")
+    if not via:
+        return run_cmd(args, timeout=timeout, input_text=input_text)
+    machine, error = get_entry("machines.yaml", "machines", via)
+    error = error or machine_auth_error(machine)
+    if error:
+        return "", f"via {via!r}: {error}", 127
+    return run_cmd(ssh_args(machine, shlex.join(args)), timeout=timeout, input_text=input_text)
+
+
+def backend_missing(entry, tool):
+    """Why `tool` can't be run for this entry, or None."""
+    if entry.get("via"):
+        return None if which("ssh") else "ssh client not found on this machine"
+    return None if which(tool) else f"{tool} CLI not found on this machine (install it, or set via: <machine>)"
+
+
+def run_cmd(args, timeout=None, input_text=None, cwd=None):
     try:
-        proc = subprocess.run(args, capture_output=True, text=True, timeout=timeout, input=input_text)
+        proc = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=timeout, input=input_text, cwd=cwd,
+                              stdin=None if input_text is not None else subprocess.DEVNULL)
         return proc.stdout, proc.stderr, proc.returncode
     except FileNotFoundError:
         return "", f"command not found: {args[0]}", 127

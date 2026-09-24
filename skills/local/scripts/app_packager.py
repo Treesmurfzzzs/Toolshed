@@ -36,6 +36,14 @@ def run(req):
     project = Path(req.get("project_dir") or entry_path.parent).expanduser().resolve()
     if not project.is_dir():
         return tc.err(tc.ERR_INVALID_INPUT, f"project_dir not found: {project}")
+    # dist/ build/ release/ land in out_dir, else <local.build_root>/<name>, else the project
+    build_root = tc.load_config_section("local.yaml", "local").get("build_root")
+    out = req.get("out_dir") or (Path(build_root) / name if build_root else None)
+    out = Path(out).expanduser().resolve() if out else project
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        return tc.err(tc.ERR_INVALID_INPUT, f"cannot create out_dir {out}: {e}")
     version = str(req.get("version") or "0.0.0")
     exe_name = f"{name}.exe" if sys.platform.startswith("win") else name
     timeout = int(req.get("timeout_sec") or 840)
@@ -48,8 +56,8 @@ def run(req):
             return tc.err(tc.ERR_NOT_IMPLEMENTED, f"PyInstaller isn't installed for {sys.executable}: pip install pyinstaller")
         sep = ";" if sys.platform.startswith("win") else ":"
         cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--name", name,
-               "--distpath", str(project / "dist"), "--workpath", str(project / "build"),
-               "--specpath", str(project / "build")]
+               "--distpath", str(out / "dist"), "--workpath", str(out / "build"),
+               "--specpath", str(out / "build")]
         cmd.append("--onefile" if req.get("onefile", True) else "--onedir")
         if req.get("windowed", True):
             cmd.append("--windowed")
@@ -74,11 +82,11 @@ def run(req):
         if proc.returncode != 0:
             return tc.err(tc.ERR_INVALID_INPUT, f"PyInstaller failed (exit {proc.returncode}):\n{log_tail}")
 
-    built = project / "dist" / (exe_name if req.get("onefile", True) else name)
+    built = out / "dist" / (exe_name if req.get("onefile", True) else name)
     if not built.exists():
         return tc.err(tc.ERR_INVALID_INPUT, f"built output not found at {built}")
 
-    release = project / "release" / f"{name}-{version}"
+    release = out / "release" / f"{name}-{version}"
     if release.exists():
         shutil.rmtree(release)
     release.mkdir(parents=True)

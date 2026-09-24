@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from unittest import mock
 
@@ -49,6 +50,34 @@ roles:
     members: [{INFRA_ACTOR}]
     allowed_skills: [remote_shell, remote_monitor]
     allowed_targets: [box-a]
+""",
+    "machines.yaml": """
+machines:
+  - name: box-a
+    host: 10.0.0.5
+    user: ops
+    port: 2222
+    auth: ssh_key
+    identity_file: ~/.ssh/test_key
+  - name: box-pw
+    host: 10.0.0.6
+    user: ops
+    auth: password
+""",
+    "hypervisors.yaml": """
+hypervisors:
+  - name: kvm-local
+    type: kvm
+  - name: kvm-via
+    type: kvm
+    endpoint: qemu:///system
+    via: box-a
+""",
+    "clusters.yaml": """
+clusters:
+  - name: k8s-via
+    scheduler: kubernetes
+    via: box-a
 """,
     "local.yaml": f"""
 local:

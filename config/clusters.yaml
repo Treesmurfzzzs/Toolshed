@@ -1,8 +1,10 @@
-# Inventory of clusters: scheduler type, endpoint, node list.
-# Pending Phase 2 - placeholder schema only, no live values.
+# Clusters. scheduler: kubernetes (kubectl) is implemented; nomad / slurm
+# return ERR_NOT_IMPLEMENTED. via: <machines.yaml name> runs kubectl on that
+# machine over SSH. nodes: static list for method=config discovery.
 
 clusters:
-  - name: example-cluster
-    scheduler: kubernetes | nomad | slurm
-    endpoint: ""
-    nodes: []
+  # single-node k3s inside WSL Ubuntu - `python deploy/wsl_remote_setup.py --with-k3s`
+  - name: wsl-k3s
+    scheduler: kubernetes
+    via: wsl-ubuntu
+    nodes: [wsl-ubuntu]

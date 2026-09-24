@@ -33,6 +33,10 @@ class Registry(unittest.TestCase):
     def test_filesystem_example_points_at_the_sandbox(self):
         self.assertEqual(rt.example_payload(self.skills["filesystem_ops"])["path"], s.SANDBOX.as_posix())
 
+    def test_target_examples_come_from_config(self):
+        self.assertEqual(rt.example_payload(self.skills["remote_shell"])["machine"], "box-a")
+        self.assertEqual(rt.example_payload(self.skills["hypervisor_manager"])["hypervisor"], "kvm-local")
+
     def test_contract_params(self):
         params = {n: req for n, _, req in rt.contract_params(self.skills["filesystem_ops"])}
         self.assertTrue(params["operation"])

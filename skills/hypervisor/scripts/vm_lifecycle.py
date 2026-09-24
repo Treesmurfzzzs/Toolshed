@@ -12,7 +12,7 @@ import toolshed_common as tc
 
 def _virsh(hv, args, timeout=60):
     uri = hv.get("endpoint") or "qemu:///system"
-    return tc.run_cmd(["virsh", "-c", uri] + args, timeout=timeout)
+    return tc.run_backend(hv, ["virsh", "-c", uri] + args, timeout=timeout)
 
 
 def run(req):
@@ -24,8 +24,9 @@ def run(req):
         return tc.err(tc.ERR_INVALID_INPUT, get_err)
     if hv.get("type") != "kvm":
         return tc.err(tc.ERR_NOT_IMPLEMENTED, f"backend {hv.get('type')!r} not implemented; only 'kvm' is")
-    if not tc.which("virsh"):
-        return tc.err(tc.ERR_NOT_IMPLEMENTED, "virsh CLI not found on this machine")
+    missing = tc.backend_missing(hv, "virsh")
+    if missing:
+        return tc.err(tc.ERR_NOT_IMPLEMENTED, missing)
 
     if operation == "create":
         return tc.err(tc.ERR_NOT_IMPLEMENTED,
@@ -35,10 +36,11 @@ def run(req):
         template, spec = req.get("template"), req.get("spec")
         if not template or not vm_name:
             return tc.err(tc.ERR_INVALID_INPUT, "template and vm_name are required for clone")
-        if not tc.which("virt-clone"):
-            return tc.err(tc.ERR_NOT_IMPLEMENTED, "virt-clone CLI not found on this machine")
+        missing = tc.backend_missing(hv, "virt-clone")
+        if missing:
+            return tc.err(tc.ERR_NOT_IMPLEMENTED, missing)
         uri = hv.get("endpoint") or "qemu:///system"
-        out, err_out, code = tc.run_cmd(["virt-clone", "--connect", uri, "--original", template,
+        out, err_out, code = tc.run_backend(hv, ["virt-clone", "--connect", uri, "--original", template,
                                           "--name", vm_name, "--auto-clone"], timeout=300)
         if code != 0:
             return tc.err(tc.ERR_INVALID_INPUT, err_out or out)

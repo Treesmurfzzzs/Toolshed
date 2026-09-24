@@ -12,7 +12,9 @@ Build a Python app into a standalone executable with PyInstaller, then assemble 
 ## Input Contract
 - entry (string, required) - path to the app's main .py
 - name (string, required) - executable/app name
-- project_dir (string, optional) - defaults to the entry's folder; dist/, build/ and release/ go here
+- project_dir (string, optional) - defaults to the entry's folder; relative extra_files resolve here
+- out_dir (string, optional) - where dist/, build/ and release/ go; default `<local.build_root>/<name>`,
+  or project_dir when build_root isn't set
 - version (string, optional, default "0.0.0")
 - windowed (bool, optional, default true) - false keeps a console window for debugging
 - onefile (bool, optional, default true)

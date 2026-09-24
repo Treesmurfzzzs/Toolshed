@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""sandbox_exec - run a command in a restricted environment.
-Uses Docker when available for real isolation (--network=none, memory/cpu
-limits); otherwise falls back to a plain subprocess with a timeout only (no
-resource/network isolation) and reports which mode was actually used, so
-callers can see when the sandbox guarantee wasn't met."""
+"""sandbox_exec - run a command in an isolated container.
+Uses Docker (--network=none, memory/cpu limits). Without a reachable Docker it
+fails closed with ERR_NOT_IMPLEMENTED: callers pick this skill *because* the
+command is untrusted, so running it on the host instead would be the one
+thing it must never do. For read-only commands without Docker, use
+restricted_exec (allowlisted argv, no shell, paths confined to the sandbox)."""
 import subprocess, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_lib"))
@@ -28,17 +29,18 @@ def run(req):
     if tc.which("docker"):
         _, _, ping_code = tc.run_cmd(["docker", "info"], timeout=3)
         docker_usable = ping_code == 0
-    if docker_usable:
-        mode = "docker"
-        args = ["docker", "run", "--rm", "--network=none",
-                f"--memory={limits.get('mem', '256m')}", f"--cpus={limits.get('cpu', '1')}",
-                DEFAULT_IMAGE, "sh", "-c", command]
-    else:
-        mode = "subprocess_unsandboxed"
-        args = command  # shell=True below: cmd.exe on Windows, /bin/sh elsewhere
+    if not docker_usable:
+        tc.audit_log({"actor": "sandbox_exec", "action": "sandbox_exec", "outcome": "refused",
+                      "reason": "no isolation available (Docker not reachable)"})
+        return tc.err(tc.ERR_NOT_IMPLEMENTED, "no sandbox available: Docker isn't installed or running, and "
+                      "sandbox_exec never falls back to the host. For a read-only command use restricted_exec.")
+    mode = "docker"
+    args = ["docker", "run", "--rm", "--network=none",
+            f"--memory={limits.get('mem', '256m')}", f"--cpus={limits.get('cpu', '1')}",
+            DEFAULT_IMAGE, "sh", "-c", command]
 
     try:
-        proc = subprocess.run(args, shell=isinstance(args, str), capture_output=True, text=True,
+        proc = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace",
                               timeout=timeout_sec)
     except subprocess.TimeoutExpired:
         tc.audit_log({"actor": "sandbox_exec", "action": "sandbox_exec", "outcome": "timeout", "mode": mode})

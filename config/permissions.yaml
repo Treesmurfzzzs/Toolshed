@@ -24,10 +24,10 @@ roles:
       - app_packager
     allowed_targets: []
 
-  # Remote, VM and cluster control. Add yourself to members once
-  # machines.yaml / hypervisors.yaml / clusters.yaml hold real entries.
+  # Remote, VM and cluster control. allowed_targets lists the machines /
+  # hypervisors / clusters this role may touch - add each one deliberately.
   - name: infra-operator
-    members: []
+    members: [Tree]
     allowed_skills:
       - remote_shell
       - remote_filesystem
@@ -40,4 +40,4 @@ roles:
       - cluster_job_dispatch
       - cluster_health_monitor
       - cluster_sync
-    allowed_targets: []
+    allowed_targets: [wsl-ubuntu, wsl-kvm, wsl-k3s]

@@ -1,8 +1,11 @@
-# Inventory of hypervisor hosts: type, endpoint, credentials reference.
-# Pending Phase 2 - placeholder schema only, no live values.
+# Hypervisor hosts. type: kvm (virsh) is implemented; proxmox / vsphere return
+# ERR_NOT_IMPLEMENTED. endpoint is a libvirt URI (default qemu:///system).
+# via: <machines.yaml name> runs virsh on that machine over SSH - needed on
+# Windows, which has no virsh.
 
 hypervisors:
-  - name: example-hv
-    type: kvm | proxmox | vsphere
-    endpoint: ""
-    credentials_ref: ""
+  # libvirt inside WSL Ubuntu - `python deploy/wsl_remote_setup.py --with-kvm`
+  - name: wsl-kvm
+    type: kvm
+    endpoint: qemu:///system
+    via: wsl-ubuntu

@@ -20,18 +20,19 @@ def run(req):
         return tc.err(tc.ERR_INVALID_INPUT, get_err)
     if cluster.get("scheduler") != "kubernetes":
         return tc.err(tc.ERR_NOT_IMPLEMENTED, f"scheduler {cluster.get('scheduler')!r} not implemented; only 'kubernetes' is")
-    if not tc.which("kubectl"):
-        return tc.err(tc.ERR_NOT_IMPLEMENTED, "kubectl CLI not found on this machine")
+    missing = tc.backend_missing(cluster, "kubectl")
+    if missing:
+        return tc.err(tc.ERR_NOT_IMPLEMENTED, missing)
 
     namespace = cluster.get("default_namespace", "default")
     cm_name = "toolshed-sync"
     manifest = {"apiVersion": "v1", "kind": "ConfigMap",
                 "metadata": {"name": cm_name, "namespace": namespace},
                 "data": {config_key: json.dumps(value)}}
-    out, err_out, code = tc.run_cmd(["kubectl", "apply", "-f", "-"], timeout=30, input_text=json.dumps(manifest))
+    out, err_out, code = tc.run_backend(cluster, ["kubectl", "apply", "-f", "-"], timeout=30, input_text=json.dumps(manifest))
     if code != 0:
         return tc.err(tc.ERR_INVALID_INPUT, err_out or out)
-    ver_out, _, ver_code = tc.run_cmd(["kubectl", "get", "configmap", cm_name, "-n", namespace,
+    ver_out, _, ver_code = tc.run_backend(cluster, ["kubectl", "get", "configmap", cm_name, "-n", namespace,
                                         "-o", "jsonpath={.metadata.resourceVersion}"], timeout=15)
     return tc.ok(sync_status="applied", version=ver_out.strip() if ver_code == 0 else None)
 

@@ -10,7 +10,7 @@ import toolshed_common as tc
 
 def _virsh(hv, args, timeout=30):
     uri = hv.get("endpoint") or "qemu:///system"
-    return tc.run_cmd(["virsh", "-c", uri] + args, timeout=timeout)
+    return tc.run_backend(hv, ["virsh", "-c", uri] + args, timeout=timeout)
 
 
 def run(req):
@@ -22,8 +22,9 @@ def run(req):
         return tc.err(tc.ERR_INVALID_INPUT, get_err)
     if hv.get("type") != "kvm":
         return tc.err(tc.ERR_NOT_IMPLEMENTED, f"backend {hv.get('type')!r} not implemented; only 'kvm' (via virsh) is")
-    if not tc.which("virsh"):
-        return tc.err(tc.ERR_NOT_IMPLEMENTED, "virsh CLI not found on this machine")
+    missing = tc.backend_missing(hv, "virsh")
+    if missing:
+        return tc.err(tc.ERR_NOT_IMPLEMENTED, missing)
 
     if operation == "list_vms":
         out, err_out, code = _virsh(hv, ["list", "--all"])

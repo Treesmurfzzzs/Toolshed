@@ -56,7 +56,11 @@ READ_ONLY_OPS = {"read", "list", "stat", "status", "list_vms", "host_stats", "qu
 TRANSIENT_ERRORS = {tc.ERR_TIMEOUT}
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW: no console flash
 
+TARGET_CONFIG = {"machine": ("machines.yaml", "machines"), "hypervisor": ("hypervisors.yaml", "hypervisors"),
+                 "cluster": ("clusters.yaml", "clusters")}
+
 # Ready-to-run examples for the launcher and generated Claude Code skills.
+# <sandbox>/<machine>/<hypervisor>/<cluster> are filled from config.
 EXAMPLES = {
     "filesystem_ops": {"operation": "list", "path": "<sandbox>"},  # filled from local.yaml
     "terminal_exec": {"command": "echo Hello from Toolshed"},
@@ -64,18 +68,18 @@ EXAMPLES = {
     "system_profile": {"fields": ["cpu", "mem", "disk", "uptime"]},
     "session_dispatch": {"command": "echo Hello from a Toolshed terminal",
                          "explicit_request": "terminal", "intent": "Toolshed demo"},
-    "remote_shell": {"machine": "example-host", "command": "uptime"},
-    "remote_filesystem": {"machine": "example-host", "operation": "list", "path": "/tmp"},
-    "remote_monitor": {"machine": "example-host", "mode": "metrics"},
-    "remote_service_manager": {"machine": "example-host", "service": "nginx", "action": "status"},
-    "hypervisor_manager": {"hypervisor": "example-hv", "operation": "list_vms"},
-    "vm_lifecycle": {"hypervisor": "example-hv", "vm_name": "web-01", "operation": "start"},
-    "vm_remote_access": {"hypervisor": "example-hv", "vm_name": "web-01", "access_type": "vnc"},
-    "cluster_node_discovery": {"cluster": "example-cluster", "method": "config"},
-    "cluster_job_dispatch": {"cluster": "example-cluster",
+    "remote_shell": {"machine": "<machine>", "command": "uptime"},
+    "remote_filesystem": {"machine": "<machine>", "operation": "list", "path": "/tmp"},
+    "remote_monitor": {"machine": "<machine>", "mode": "metrics"},
+    "remote_service_manager": {"machine": "<machine>", "service": "toolshed-demo", "action": "status"},
+    "hypervisor_manager": {"hypervisor": "<hypervisor>", "operation": "list_vms"},
+    "vm_lifecycle": {"hypervisor": "<hypervisor>", "vm_name": "web-01", "operation": "start"},
+    "vm_remote_access": {"hypervisor": "<hypervisor>", "vm_name": "web-01", "access_type": "vnc"},
+    "cluster_node_discovery": {"cluster": "<cluster>", "method": "config"},
+    "cluster_job_dispatch": {"cluster": "<cluster>",
                              "job_spec": {"image": "busybox", "command": "echo hello"}},
-    "cluster_health_monitor": {"cluster": "example-cluster", "scope": "all"},
-    "cluster_sync": {"cluster": "example-cluster", "config_key": "log_level", "value": "info"},
+    "cluster_health_monitor": {"cluster": "<cluster>", "scope": "all"},
+    "cluster_sync": {"cluster": "<cluster>", "config_key": "log_level", "value": "info"},
     "sandbox_exec": {"command": "echo sandboxed", "timeout_sec": 10},
     "permission_guard": {"actor": "<you>", "action": "system_profile", "target": "local"},
     "audit_logger": {"operation": "query", "filter": {"limit": 20}},
@@ -162,6 +166,9 @@ def example_payload(skill):
             example["actor"] = current_actor()
         if example.get("path") == "<sandbox>":
             example["path"] = (sandbox_roots() or ["~"])[0].replace("\\", "/")
+        for key, (filename, list_key) in TARGET_CONFIG.items():
+            if example.get(key) == f"<{key}>":  # first configured entry, else a named placeholder
+                example[key] = (config_entries(filename, list_key) or [f"example-{key}"])[0]
         return example
     payload = {}
     for name, spec, required in contract_params(skill):

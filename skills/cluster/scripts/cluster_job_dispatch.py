@@ -17,8 +17,9 @@ def run(req):
         return tc.err(tc.ERR_INVALID_INPUT, get_err)
     if cluster.get("scheduler") != "kubernetes":
         return tc.err(tc.ERR_NOT_IMPLEMENTED, f"scheduler {cluster.get('scheduler')!r} not implemented; only 'kubernetes' is")
-    if not tc.which("kubectl"):
-        return tc.err(tc.ERR_NOT_IMPLEMENTED, "kubectl CLI not found on this machine")
+    missing = tc.backend_missing(cluster, "kubectl")
+    if missing:
+        return tc.err(tc.ERR_NOT_IMPLEMENTED, missing)
 
     job_name = job_spec.get("name") or f"toolshed-job-{int(time.time())}"
     namespace = cluster.get("default_namespace", "default")
@@ -32,7 +33,7 @@ def run(req):
                              "resources": {"limits": resources} if resources else {}}],
             "restartPolicy": "Never"}}}}
 
-    out, err_out, code = tc.run_cmd(["kubectl", "apply", "-f", "-"], timeout=30, input_text=json.dumps(manifest))
+    out, err_out, code = tc.run_backend(cluster, ["kubectl", "apply", "-f", "-"], timeout=30, input_text=json.dumps(manifest))
     if code != 0:
         return tc.err(tc.ERR_INVALID_INPUT, err_out or out)
     return tc.ok(job_id=job_name, job_status="submitted", submitted_at=time.time())

@@ -15,11 +15,12 @@ def _config_nodes(cluster):
                              for n in (cluster.get("nodes") or [])])
 
 
-def _k8s_nodes():
-    if not tc.which("kubectl"):
-        return tc.err(tc.ERR_NOT_IMPLEMENTED, "kubectl CLI not found on this machine")
+def _k8s_nodes(cluster):
+    missing = tc.backend_missing(cluster, "kubectl")
+    if missing:
+        return tc.err(tc.ERR_NOT_IMPLEMENTED, missing)
     cols = "custom-columns=NAME:.metadata.name,ROLE:.metadata.labels.kubernetes\\.io/role,STATUS:.status.conditions[-1].type"
-    out, err_out, code = tc.run_cmd(["kubectl", "get", "nodes", "-o", cols, "--no-headers"], timeout=30)
+    out, err_out, code = tc.run_backend(cluster, ["kubectl", "get", "nodes", "-o", cols, "--no-headers"], timeout=30)
     if code != 0:
         return tc.err(tc.ERR_INVALID_INPUT, err_out)
     nodes = []
@@ -59,7 +60,7 @@ def run(req):
     if method == "scheduler_api":
         if cluster.get("scheduler") != "kubernetes":
             return tc.err(tc.ERR_NOT_IMPLEMENTED, f"scheduler {cluster.get('scheduler')!r} not implemented; only 'kubernetes' is")
-        return _k8s_nodes()
+        return _k8s_nodes(cluster)
     if method == "subnet_scan":
         if not cluster.get("allow_subnet_scan"):
             return tc.err(tc.ERR_PERMISSION_DENIED, "subnet_scan requires allow_subnet_scan: true in clusters.yaml")

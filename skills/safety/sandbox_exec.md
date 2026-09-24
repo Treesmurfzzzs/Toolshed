@@ -40,4 +40,5 @@ Run a command inside a restricted container/VM; kills on timeout; emits audit en
 ## Notes
 - Integrates with: terminal_exec, audit_logger
 - Config keys: safety.sandbox_image, safety.max_sandbox_timeout
-- Implementation: scripts/sandbox_exec.py (Docker when reachable, else unsandboxed subprocess fallback - resource_usage.mode reports which)
+- Implementation: scripts/sandbox_exec.py (Docker only; without a reachable Docker it fails closed with
+  ERR_NOT_IMPLEMENTED and never runs the command on the host - use restricted_exec for read-only commands)

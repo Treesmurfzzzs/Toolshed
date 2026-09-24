@@ -22,17 +22,18 @@ def run(req):
     machine, get_err = tc.get_entry("machines.yaml", "machines", machine_name)
     if get_err:
         return tc.err(tc.ERR_INVALID_INPUT, get_err)
+    auth_err = tc.machine_auth_error(machine)
+    if auth_err:
+        return tc.err(tc.ERR_NOT_IMPLEMENTED, auth_err)
     if not tc.which("ssh"):
         return tc.err(tc.ERR_NOT_IMPLEMENTED, "ssh client not found on this machine")
 
-    host, user = machine.get("host"), machine.get("user")
-    target = f"{user}@{host}" if user else host
     timeout_sec = req.get("timeout_sec", 30)
-
-    args = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", target, command]
-    stdout, stderr, code = tc.run_cmd(args, timeout=timeout_sec)
+    stdout, stderr, code = tc.run_cmd(tc.ssh_args(machine, command), timeout=timeout_sec)
     if code == -1:
         return tc.err(tc.ERR_TIMEOUT, f"ssh command exceeded {timeout_sec}s")
+    if code == 255:  # ssh's own failure (unreachable, auth, host key) - not the command's
+        return tc.err(tc.ERR_INVALID_INPUT, f"ssh to {machine_name!r} failed: {stderr.strip()}")
     return tc.ok(stdout=stdout, stderr=stderr, exit_code=code, session_id=None)
 
 

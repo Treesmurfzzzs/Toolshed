@@ -5,6 +5,8 @@
 local:
   sandbox_roots:
     - D:/toolshed_sandbox   # isolated drive (was ~/toolshed_sandbox until 2026-09-25)
+  # app_packager output (dist/ build/ release/) goes to <build_root>/<app name>
+  build_root: D:/toolshed_builds
   max_file_size_mb: 50
   max_exec_timeout: 30
   shell: bash
