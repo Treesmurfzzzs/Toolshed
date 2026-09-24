@@ -4,7 +4,7 @@
 local_agent.terminal_exec + process_manager
 
 ## Functions
-- exec, stream, background, kill
+- exec, stream, background, status, kill
 
 ## Behavior
 - Input validation before agent call
@@ -12,4 +12,5 @@ local_agent.terminal_exec + process_manager
 - Retries delegated to the wrapped agent
 
 ## Notes
-- Implementation pending Phase 7.
+- Implemented (Phase 7): `plugins/terminal.py` - `from plugins import terminal`. Every function goes through
+  `dispatch()`, so permissions, retries and audit apply; failures raise `plugins.ToolshedError`.

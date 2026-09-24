@@ -17,7 +17,7 @@ def _virsh(hv, args, timeout=60):
 
 def run(req):
     hv_name, vm_name, operation = req.get("hypervisor"), req.get("vm_name"), req.get("operation")
-    if operation not in ("create", "clone", "start", "stop", "delete", "snapshot"):
+    if operation not in ("create", "clone", "start", "stop", "reboot", "delete", "snapshot"):
         return tc.err(tc.ERR_INVALID_INPUT, f"unknown operation: {operation!r}")
     hv, get_err = tc.get_entry("hypervisors.yaml", "hypervisors", hv_name)
     if get_err:
@@ -56,6 +56,10 @@ def run(req):
     if operation == "stop":
         out, err_out, code = _virsh(hv, ["shutdown", vm_name])
         return tc.ok(vm_id=vm_name, state="stopping", snapshot_id=None) if code == 0 else tc.err(tc.ERR_INVALID_INPUT, err_out)
+
+    if operation == "reboot":
+        out, err_out, code = _virsh(hv, ["reboot", vm_name])
+        return tc.ok(vm_id=vm_name, state="rebooting", snapshot_id=None) if code == 0 else tc.err(tc.ERR_INVALID_INPUT, err_out)
 
     if operation == "delete":
         if not req.get("confirm"):

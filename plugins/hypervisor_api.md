@@ -12,4 +12,5 @@ hypervisor_agent
 - Retries delegated to the wrapped agent
 
 ## Notes
-- Implementation pending Phase 7.
+- Implemented (Phase 7): `plugins/hypervisor_api.py` - `from plugins import hypervisor_api`. Every function goes through
+  `dispatch()`, so permissions, retries and audit apply; failures raise `plugins.ToolshedError`.

@@ -12,4 +12,5 @@ local_agent.filesystem_ops
 - Retries delegated to the wrapped agent
 
 ## Notes
-- Implementation pending Phase 7.
+- Implemented (Phase 7): `plugins/filesystem.py` - `from plugins import filesystem`. Every function goes through
+  `dispatch()`, so permissions, retries and audit apply; failures raise `plugins.ToolshedError`.

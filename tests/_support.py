@@ -25,7 +25,7 @@ OUTSIDE = TMP / "outside"
 ACTOR = "Tester"          # member of local-operator in the baseline permissions
 INFRA_ACTOR = "ops"       # member of infra-operator, restricted to target box-a
 
-for name in ("agents", "config", "deploy", "hooks", "skills"):
+for name in ("agents", "config", "deploy", "hooks", "plugins", "skills"):
     shutil.copytree(REPO / name, ROOT / name, ignore=shutil.ignore_patterns("__pycache__"))
 shutil.copy2(REPO / "toolshed.py", ROOT / "toolshed.py")
 SANDBOX.mkdir()
@@ -95,6 +95,7 @@ for _name, _text in BASELINE.items():
 
 sys.path.insert(0, str(ROOT / "agents" / "runtime"))
 sys.path.insert(0, str(ROOT / "deploy"))
+sys.path.insert(0, str(ROOT))  # plugins package
 import toolshed_runtime as rt  # noqa: E402
 
 tc = rt.tc

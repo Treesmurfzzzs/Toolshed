@@ -11,7 +11,7 @@ Create/clone/start/stop/delete/snapshot VMs; polls for state transitions.
 ## Input Contract
 - hypervisor (string, required)
 - vm_name (string, required except create)
-- operation (enum: create|clone|start|stop|delete|snapshot, required)
+- operation (enum: create|clone|start|stop|reboot|delete|snapshot, required)
 - template (string, required for create/clone)
 - spec (cpu/mem/disk map, required for create/clone)
 - timeout_sec (int, optional)
