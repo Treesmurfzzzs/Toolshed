@@ -33,7 +33,9 @@ hooks/toolshed_observe.py       the hook itself (logs/observed/, one file per ev
 launcher/toolshed_launcher.pyw  tkinter desktop dashboard (NOT a web app - Tree was explicit)
 config/*.yaml                   permissions, local, safety, machines, hypervisors, clusters, audit_policy
 tests/                          unittest suite (Phase 8); _support.py = isolated temp-root fixture
-orchestration/*.md, plugins/*.md, examples/*.md   design specs (plugins = Phase 7, not built)
+plugins/*.py (+ .md specs)       Phase 7 Python API over dispatch(): terminal, filesystem, remote_access, ...
+deploy/wsl_remote_setup.py      user-run: WSL Ubuntu as a key-only SSH target (+ --with-kvm, --with-k3s)
+orchestration/*.md, examples/*.md   design specs / runnable playbooks
 ```
 
 ## Conventions for a new skill
