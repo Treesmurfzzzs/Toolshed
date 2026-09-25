@@ -26,6 +26,9 @@ roles:
       - agent_session_registry
       - agent_workflow_coordinator
       - agent_knowledge_share
+      - windows_service_manager
+      - windows_event_log
+      - scheduled_task_manager
     allowed_targets: []
 
   # Remote, VM and cluster control. allowed_targets lists the machines /

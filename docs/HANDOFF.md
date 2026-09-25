@@ -77,7 +77,6 @@ holds the standing rules.
   skills/_lib/agent_bus.py and integration (runtime, deploy, tests). Notes go in shared_store namespace `toolshed`.
 - agent_message_bus (opencode): unlocked first write of _subscriptions.json races on Windows (skipped test);
   history offsets shift after eviction. Details: shared_store toolshed/bugs_for_opencode.
-- The 3 Windows skills are not in any role yet (waiting for Tree's OK).
 
 - **WSL remote target needs Tree**: Claude Code's auto-mode blocked Claude from installing an SSH server
   (persistence). Tree runs `python deploy/wsl_remote_setup.py` (idempotent, key-only, scoped sudo for
