@@ -227,7 +227,7 @@ def run(req):
             return tc.err(tc.ERR_INVALID_INPUT, "topic required")
         topic_path = _topic_file(topic)
         if not topic_path.exists():
-            return tc.err(tc.ERR_NOT_FOUND, f"topic {topic!r} does not exist")
+            return tc.err(tc.ERR_INVALID_INPUT, f"topic {topic!r} does not exist")
         data = _load_json(topic_path)
         messages = data.get("messages", [])
         messages.sort(key=lambda m: m["timestamp"])

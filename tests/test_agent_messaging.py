@@ -67,9 +67,6 @@ class MessageBus(Case):
             with self.subTest(req=req):
                 self.refused(bus, **req)
 
-    # KNOWN BUG (opencode's file): history on a topic nobody has published to uses tc.ERR_NOT_FOUND,
-    # which doesn't exist -> AttributeError instead of a clean error. Remove this marker with the fix.
-    @unittest.expectedFailure
     def test_history_of_unknown_topic_is_a_clean_error(self):
         self.refused(bus, operation="history", topic="never-used")
 

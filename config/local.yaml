@@ -7,6 +7,8 @@ local:
     - D:/toolshed_sandbox   # isolated drive (was ~/toolshed_sandbox until 2026-09-25)
   # app_packager output (dist/ build/ release/) goes to <build_root>/<app name>
   build_root: D:/toolshed_builds
+  # windows_service_manager may start/stop/restart only these services (status/list work for all)
+  service_control_allowlist: []
   max_file_size_mb: 50
   max_exec_timeout: 30
   shell: bash

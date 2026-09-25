@@ -53,10 +53,11 @@ CATEGORY_ORDER = ["local", "remote", "hypervisor", "cluster", "safety"]
 # write, or the read operations of skills that also write (publish/put/register
 # must never be replayed). See is_read_only().
 READ_ONLY_SKILLS = {"system_profile", "remote_monitor", "vm_remote_access",
-                    "cluster_node_discovery", "cluster_health_monitor", "restricted_exec"}
+                    "cluster_node_discovery", "cluster_health_monitor", "restricted_exec",
+                    "windows_event_log"}
 READ_ONLY_OPS = {"read", "list", "stat", "status", "list_vms", "host_stats", "query",
                  "metrics", "tail_log", "watch_process", "get", "search", "history",
-                 "list_topics", "list_subscriptions", "get_log"}
+                 "list_topics", "list_subscriptions", "get_log", "list_logs"}
 TRANSIENT_ERRORS = {tc.ERR_TIMEOUT}
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW: no console flash
 
@@ -91,6 +92,11 @@ EXAMPLES = {
     "shared_store": {"operation": "put", "namespace": "default", "key": "hello", "value": "from Toolshed"},
     "app_packager": {"entry": "C:/path/to/your_app/main.py", "name": "MyApp", "version": "0.1.0",
                      "extra_files": ["README.md"]},
+    "windows_service_manager": {"operation": "status", "name": "Spooler"},
+    "windows_event_log": {"operation": "query", "log": "System", "level": ["error", "warning"], "since_hours": 24,
+                          "max_events": 20},
+    "scheduled_task_manager": {"operation": "create", "name": "daily-profile", "skill": "system_profile",
+                               "payload": {"fields": ["cpu", "mem", "disk"]}, "trigger": {"type": "daily", "at": "09:00"}},
     "agent_message_bus": {"operation": "publish", "topic": "agent.coordination", "payload": {"action": "sync", "data": {}}},
     "agent_session_registry": {"operation": "register", "agent_id": "claude-code-1", "agent_type": "claude_code", "capabilities": ["terminal_exec", "filesystem_ops"]},
     "agent_workflow_coordinator": {"operation": "create", "workflow_id": "demo-flow", "definition": {"name": "Demo", "steps": [{"id": "step1", "name": "Analyze", "skill": "system_profile", "payload": {"fields": ["cpu"]}}]}},

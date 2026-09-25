@@ -226,9 +226,16 @@ def _dependents(workflow, step_id):
 
 
 def _event(workflow, step, event):
-    ab.notify(f"workflow.{workflow['workflow_id']}.steps",
-              {"event": event, "workflow_id": workflow["workflow_id"], "step_id": step["id"] if step else None,
-               "step_state": step["state"] if step else None, "workflow_state": workflow["state"]})
+    topic = f"workflow.{workflow['workflow_id']}.steps"
+    payload = {"event": event, "workflow_id": workflow["workflow_id"], "step_id": step["id"] if step else None,
+               "step_state": step["state"] if step else None, "workflow_state": workflow["state"]}
+    # Internal format (for tests and local coordination)
+    ab.notify(topic, payload)
+    # External format (for other agents via message bus skill)
+    try:
+        rt.dispatch("agent_message_bus", {"operation": "publish", "topic": topic, "payload": payload}, actor=ab.actor())
+    except Exception:
+        pass  # best-effort, never fails the action
 
 
 def _settle(workflow):
