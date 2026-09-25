@@ -22,6 +22,10 @@ roles:
       - restricted_exec
       - shared_store
       - app_packager
+      - agent_message_bus
+      - agent_session_registry
+      - agent_workflow_coordinator
+      - agent_knowledge_share
     allowed_targets: []
 
   # Remote, VM and cluster control. allowed_targets lists the machines /
