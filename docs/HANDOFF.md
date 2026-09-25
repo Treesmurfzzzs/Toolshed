@@ -11,17 +11,18 @@ holds the standing rules.
 | 2 Skill specs | done | 22 specs under `skills/` |
 | 3 Agent logic | done | decision trees in `agents/*.md` |
 | 4 Orchestration design | done (spec) | `orchestration/*.md`; only the state registry + events are implemented (in the runtime) |
-| 5 Skills implementation | done | 22 scripts, stdlib-only |
+| 5 Skills implementation | done | 26 scripts, stdlib-only (4 agent_* coordination skills added 2026-09-26) |
 | 6 Agents implementation | done | `agents/runtime/toolshed_runtime.py` + `toolshed.py` CLI |
 | extra | done | desktop launcher, Claude Code deploy, imports from other projects, opt-in observation hook |
 | 7 Plugins | **done** | `plugins/*.py`: terminal, filesystem, remote_access, hypervisor_api, cluster_api over `dispatch()` |
 | 8 Testing | **done** | `tests/`: 140 tests (unittest, pytest optional), isolated temp root; live SSH test opt-in via TOOLSHED_LIVE_MACHINE |
 | 9 Docs + examples | **done** | ARCHITECTURE, SAFETY_MODEL, SKILL_PROTOCOLS, AGENT_PATTERNS, 4 example playbooks |
 
-## Skills (22)
+## Skills (26)
 
 - local / local_agent: filesystem_ops, terminal_exec, process_manager, system_profile, session_dispatch,
-  shared_store*, app_packager*
+  shared_store*, app_packager*, agent_session_registry, agent_workflow_coordinator (Claude Code),
+  agent_message_bus, agent_knowledge_share (opencode) - multi-agent coordination, storage in state/stores/
 - remote / remote_agent: remote_shell, remote_filesystem, remote_monitor, remote_service_manager (ssh/scp CLI)
 - hypervisor / hypervisor_agent: hypervisor_manager, vm_lifecycle, vm_remote_access (KVM via virsh only)
 - cluster / cluster_agent: cluster_node_discovery, cluster_job_dispatch, cluster_health_monitor,
@@ -68,6 +69,15 @@ holds the standing rules.
    `examples/*.md` against wsl-kvm / wsl-k3s; fix what breaks.
 
 ## Open items
+
+- **Two agents work on this repo** (Claude Code + opencode). Split decided by Tree 2026-09-26: opencode owns
+  agent_message_bus + agent_knowledge_share; Claude Code owns agent_session_registry, agent_workflow_coordinator,
+  skills/_lib/agent_bus.py and integration (runtime, deploy, tests). Notes go in shared_store namespace `toolshed`.
+- agent_message_bus known bugs (opencode): history on an unknown topic crashes (ERR_NOT_FOUND - expectedFailure
+  test), unlocked first write of _subscriptions.json races on Windows (skipped test), history offsets shift
+  after eviction. Details: shared_store toolshed/bugs_for_opencode.
+- `config/permissions.yaml` grant of the 4 agent_* skills to local-operator (made by opencode) is uncommitted
+  pending Tree's OK.
 
 - **WSL remote target needs Tree**: Claude Code's auto-mode blocked Claude from installing an SSH server
   (persistence). Tree runs `python deploy/wsl_remote_setup.py` (idempotent, key-only, scoped sudo for

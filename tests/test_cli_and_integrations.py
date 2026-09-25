@@ -65,6 +65,15 @@ class Deploy(unittest.TestCase):
         self.assertEqual(len(deploy.undeploy()), len(folders))
         self.assertEqual(list(self.dir.iterdir()), [])
 
+    def test_front_matter_is_valid_yaml(self):
+        import yaml
+        deploy.deploy()
+        for skill_md in self.dir.glob("*/SKILL.md"):
+            with self.subTest(skill=skill_md.parent.name):
+                meta = yaml.safe_load(skill_md.read_text(encoding="utf-8").split("---")[1])
+                self.assertEqual(meta["name"], skill_md.parent.name)
+                self.assertGreater(len(meta["description"]), 40)     # a ": " in a purpose must not break it
+
     def test_hand_written_skills_are_left_alone(self):
         mine = deploy.skill_dir("system_profile")
         mine.mkdir(parents=True)

@@ -45,6 +45,10 @@ WHEN = {
     "restricted_exec": "run a read-only command (ls, cat, grep, git status/log/diff...) with no shell and every path confined to the sandbox",
     "shared_store": "leave or read a note, claim or result that other Claude sessions, subagents or scheduled tasks on this machine can see",
     "app_packager": "build a Python app into a standalone .exe and a zipped release folder",
+    "agent_message_bus": "publish or subscribe to topics for async communication between AI agents (Claude Code, Opencode, custom)",
+    "agent_session_registry": "register, discover, and track active AI agent sessions and their capabilities on this machine",
+    "agent_workflow_coordinator": "orchestrate multi-step workflows across AI agents with dependencies, checkpoints, and failure recovery",
+    "agent_knowledge_share": "store, search, and share insights, patterns, and decisions across AI agent sessions",
 }
 
 
@@ -81,7 +85,7 @@ def _render(info):
                    f"checks and audit logging. Use when you need to {WHEN.get(name, 'use this Toolshed action')}.")
     return f"""---
 name: {skill_dir(name).name}
-description: {description[:1000]}
+description: {json.dumps(description[:1000])}
 ---
 
 # Toolshed: {name}

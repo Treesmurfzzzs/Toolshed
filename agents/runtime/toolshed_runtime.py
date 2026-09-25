@@ -49,10 +49,14 @@ AGENTS = {
 }
 CATEGORY_ORDER = ["local", "remote", "hypervisor", "cluster", "safety"]
 
+# Retries are only safe for calls that change nothing: whole skills that never
+# write, or the read operations of skills that also write (publish/put/register
+# must never be replayed). See is_read_only().
 READ_ONLY_SKILLS = {"system_profile", "remote_monitor", "vm_remote_access",
                     "cluster_node_discovery", "cluster_health_monitor", "restricted_exec"}
 READ_ONLY_OPS = {"read", "list", "stat", "status", "list_vms", "host_stats", "query",
-                 "metrics", "tail_log", "watch_process", "get"}
+                 "metrics", "tail_log", "watch_process", "get", "search", "history",
+                 "list_topics", "list_subscriptions", "get_log"}
 TRANSIENT_ERRORS = {tc.ERR_TIMEOUT}
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW: no console flash
 
@@ -87,6 +91,10 @@ EXAMPLES = {
     "shared_store": {"operation": "put", "namespace": "default", "key": "hello", "value": "from Toolshed"},
     "app_packager": {"entry": "C:/path/to/your_app/main.py", "name": "MyApp", "version": "0.1.0",
                      "extra_files": ["README.md"]},
+    "agent_message_bus": {"operation": "publish", "topic": "agent.coordination", "payload": {"action": "sync", "data": {}}},
+    "agent_session_registry": {"operation": "register", "agent_id": "claude-code-1", "agent_type": "claude_code", "capabilities": ["terminal_exec", "filesystem_ops"]},
+    "agent_workflow_coordinator": {"operation": "create", "workflow_id": "demo-flow", "definition": {"name": "Demo", "steps": [{"id": "step1", "name": "Analyze", "skill": "system_profile", "payload": {"fields": ["cpu"]}}]}},
+    "agent_knowledge_share": {"operation": "put", "namespace": "project.toolshed", "key": "pattern-1", "value": {"content": "Use session_dispatch for long-running tasks", "tags": ["pattern", "best-practice"]}},
 }
 
 
@@ -221,6 +229,12 @@ def _run_script(script, payload, timeout=None, actor=None):
     return tc.err("ERR_INTERNAL", detail[-2000:])
 
 
+def is_read_only(skill, payload):
+    """True if this call changes nothing, so a timeout may be retried."""
+    return (skill in READ_ONLY_SKILLS or payload.get("operation") in READ_ONLY_OPS
+            or payload.get("mode") in READ_ONLY_OPS)
+
+
 def _target_of(payload):
     for key in ("machine", "hypervisor", "cluster"):
         if payload.get(key):
@@ -313,9 +327,7 @@ def dispatch(skill, payload=None, actor=None, untrusted=False):
         meta["routed_via"] = routed
 
     # 4. execute (+ idempotent-only retries)
-    retry_safe = (routed in READ_ONLY_SKILLS or payload.get("operation") in READ_ONLY_OPS
-                  or payload.get("mode") in READ_ONLY_OPS)
-    attempts = 3 if retry_safe else 1
+    attempts = 3 if is_read_only(routed, payload) else 1
     timeout = int(payload["timeout_sec"]) + 60 if isinstance(payload.get("timeout_sec"), int) else 900
     result = {}
     for i in range(attempts):
