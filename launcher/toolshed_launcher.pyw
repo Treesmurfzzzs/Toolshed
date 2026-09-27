@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 os.environ.setdefault("TOOLSHED_ROOT", str(ROOT))
 sys.path.insert(0, str(ROOT / "agents" / "runtime"))
 sys.path.insert(0, str(ROOT / "deploy"))
+sys.path.insert(0, str(ROOT / "launcher"))  # launcher/pages
 
 import tkinter as tk  # noqa: E402
 from tkinter import messagebox, ttk  # noqa: E402
@@ -29,6 +30,7 @@ from tkinter import messagebox, ttk  # noqa: E402
 import claude_code_deploy as deploy  # noqa: E402
 import claude_code_hooks as hooks  # noqa: E402
 import toolshed_runtime as rt  # noqa: E402
+import pages as launcher_pages  # noqa: E402  (launcher/pages/*.py)
 
 IS_WIN = os.name == "nt"
 NO_WINDOW = rt.NO_WINDOW
@@ -136,7 +138,10 @@ class Launcher(tk.Tk):
         try:
             while True:
                 done, res = self._queue.get_nowait()
-                done(res)
+                try:
+                    done(res)
+                except Exception:  # e.g. the page was left before its result arrived -
+                    traceback.print_exc()  # keep the loop alive, or no later result is ever shown
         except queue.Empty:
             pass
         self.after(100, self._poll)
@@ -189,6 +194,20 @@ class Launcher(tk.Tk):
         self.nav.insert("", "end", iid="agents", text="  Agents", open=False)
         for a in rt.AGENTS:
             self.nav.insert("agents", "end", iid=f"agent:{a}", text=a)
+        self.nav.insert("", "end", iid="notebook", text="  Notebook", open=True)
+        for iid, label in (("sources", "Sources"), ("agents", "Agents"),
+                           ("workspaces", "Workspaces"), ("studio", "Studio")):
+            self.nav.insert("notebook", "end", iid=f"notebook:{iid}", text="  " + label)
+        # Pages from launcher/pages/*.py: top-level ones go after "Audit log", children under their parent.
+        self.theme = {"C": C, "UI": UI, "MONO": MONO}
+        self.extra_pages = {}
+        position = self.nav.index("audit") + 1
+        for page in launcher_pages.load():
+            parent = page.get("parent") or ""
+            index = "end" if parent else position
+            self.nav.insert(parent, index, iid=page["iid"], text="  " + page["label"], open=page.get("open", False))
+            self.extra_pages[page["iid"]] = page["build"]
+            position += 0 if parent else 1
         self.nav.bind("<<TreeviewSelect>>", self._on_nav)
 
         self.main = tk.Frame(self, bg=C["bg"])
@@ -209,6 +228,8 @@ class Launcher(tk.Tk):
         iid = sel[0]
         for w in self.main.winfo_children():
             w.destroy()
+        if iid in self.extra_pages:
+            return self.extra_pages[iid](self)
         if iid == "home":
             self.page_home()
         elif iid == "tutorial":
@@ -228,6 +249,16 @@ class Launcher(tk.Tk):
             self.page_agent(next(iter(rt.AGENTS)))
         elif iid.startswith("agent:"):
             self.page_agent(iid[6:])
+        elif iid.startswith("notebook:"):
+            page = iid[9:]
+            if page == "sources":
+                self.page_sources()
+            elif page == "agents":
+                self.page_agents_notebook()
+            elif page == "workspaces":
+                self.page_workspaces()
+            elif page == "studio":
+                self.page_studio()
 
     # ---- widgets
     def header(self, title, subtitle=""):
@@ -748,6 +779,561 @@ class Launcher(tk.Tk):
                                                     e.get("machine") or e.get("target") or ""),
                         tags=("bad",) if bad else ())
         tree.pack(fill="both", expand=True, padx=28, pady=(6, 24))
+
+    # ---- Notebook: Sources
+    def page_sources(self):
+        self.header("Sources", "Ingest files, URLs, YouTube videos, GitHub repos. Chunk, embed, index, and search.")
+        bar = tk.Frame(self.main, bg=C["bg"])
+        bar.pack(fill="x", padx=28, pady=(0, 6))
+        ttk.Button(bar, text="Refresh", command=lambda: self.goto_refresh("notebook:sources")).pack(side="left")
+        ttk.Button(bar, text="Ingest File", command=self._sources_ingest_file).pack(side="left", padx=4)
+        ttk.Button(bar, text="Ingest URL", command=self._sources_ingest_url).pack(side="left", padx=4)
+        ttk.Button(bar, text="Ingest YouTube", command=self._sources_ingest_youtube).pack(side="left", padx=4)
+        ttk.Button(bar, text="Ingest GitHub", command=self._sources_ingest_github).pack(side="left", padx=4)
+        ttk.Button(bar, text="Search", command=self._sources_search_dialog).pack(side="left", padx=4)
+        ttk.Button(bar, text="Reindex All", command=self._sources_reindex).pack(side="left", padx=4)
+
+        tree = ttk.Treeview(self.main, style="Data.Treeview", columns=("type", "chunks", "created"), show="tree headings")
+        tree.heading("#0", text="Source")
+        tree.heading("type", text="Type")
+        tree.column("type", width=100, anchor="center")
+        tree.heading("chunks", text="Chunks")
+        tree.column("chunks", width=80, anchor="center")
+        tree.heading("created", text="Created")
+        tree.column("created", width=180)
+        tree.pack(fill="both", expand=True, padx=28, pady=(6, 24))
+        self._sources_refresh_tree(tree)
+
+    def _sources_refresh_tree(self, tree):
+        for i in tree.get_children():
+            tree.delete(i)
+        res = rt.dispatch("source_manager", {"operation": "list_sources"})
+        if res.get("status") == "ok":
+            for s in res.get("topics", []):
+                created = time.strftime("%Y-%m-%d %H:%M", time.localtime(s.get("created_at", 0))) if s.get("created_at") else ""
+                tree.insert("", "end", text=s.get("topic", ""), values=(s.get("type", ""), s.get("message_count", 0), created))
+
+    def _sources_ingest_file(self):
+        from tkinter import filedialog
+        path = filedialog.askopenfilename(title="Select file to ingest", filetypes=[
+            ("All supported", "*.pdf *.docx *.txt *.md *.py *.js *.ts *.json *.yaml *.yml *.csv *.html *.xml *.rtf"),
+            ("All files", "*.*")])
+        if not path:
+            return
+        self._sources_do_ingest("ingest_file", path=path)
+
+    def _sources_ingest_url(self):
+        top = tk.Toplevel(self)
+        top.title("Ingest URL")
+        top.geometry("480x180")
+        top.configure(bg=C["card"])
+        tk.Label(top, text="URL:", bg=C["card"]).pack(anchor="w", padx=12, pady=(12, 4))
+        url_var = tk.StringVar()
+        ttk.Entry(top, textvariable=url_var, width=60).pack(padx=12, fill="x")
+        def do():
+            url = url_var.get().strip()
+            if url:
+                self._sources_do_ingest("ingest_url", url=url)
+            top.destroy()
+        ttk.Button(top, text="Ingest", command=do).pack(pady=12)
+
+    def _sources_ingest_youtube(self):
+        top = tk.Toplevel(self)
+        top.title("Ingest YouTube")
+        top.geometry("480x180")
+        top.configure(bg=C["card"])
+        tk.Label(top, text="Video ID or URL:", bg=C["card"]).pack(anchor="w", padx=12, pady=(12, 4))
+        vid_var = tk.StringVar()
+        ttk.Entry(top, textvariable=vid_var, width=60).pack(padx=12, fill="x")
+        def do():
+            vid = vid_var.get().strip()
+            if vid:
+                self._sources_do_ingest("ingest_youtube", video_id=vid)
+            top.destroy()
+        ttk.Button(top, text="Ingest", command=do).pack(pady=12)
+
+    def _sources_ingest_github(self):
+        top = tk.Toplevel(self)
+        top.title("Ingest GitHub Repository")
+        top.geometry("520x260")
+        top.configure(bg=C["card"])
+        tk.Label(top, text="Repository URL:", bg=C["card"]).pack(anchor="w", padx=12, pady=(12, 4))
+        url_var = tk.StringVar()
+        ttk.Entry(top, textvariable=url_var, width=60).pack(padx=12, fill="x", pady=(0, 8))
+        tk.Label(top, text="Branch:", bg=C["card"]).pack(anchor="w", padx=12)
+        branch_var = tk.StringVar(value="main")
+        ttk.Entry(top, textvariable=branch_var, width=20).pack(anchor="w", padx=12, pady=(0, 8))
+        tk.Label(top, text="File patterns (comma-separated):", bg=C["card"]).pack(anchor="w", padx=12)
+        patterns_var = tk.StringVar(value="*.py,*.js,*.ts,*.md,*.txt,*.json,*.yaml,*.yml")
+        ttk.Entry(top, textvariable=patterns_var, width=60).pack(padx=12, fill="x", pady=(0, 8))
+        def do():
+            url = url_var.get().strip()
+            branch = branch_var.get().strip() or "main"
+            patterns = [p.strip() for p in patterns_var.get().split(",") if p.strip()]
+            if url:
+                self._sources_do_ingest("ingest_github", repo_url=url, branch=branch, file_patterns=patterns)
+            top.destroy()
+        ttk.Button(top, text="Ingest", command=do).pack(pady=12)
+
+    def _sources_do_ingest(self, operation, **kwargs):
+        def done(res):
+            if res.get("status") == "ok":
+                messagebox.showinfo("Toolshed", f"Source ingested: {res.get('source_id', '')}", parent=self)
+                self.goto_refresh("notebook:sources")
+            else:
+                messagebox.showerror("Toolshed", res.get("message", "Unknown error"), parent=self)
+        self.run_async(lambda: rt.dispatch("source_manager", {"operation": operation, **kwargs}), done)
+
+    def _sources_search_dialog(self):
+        top = tk.Toplevel(self)
+        top.title("Search Sources")
+        top.geometry("600x400")
+        top.configure(bg=C["card"])
+        tk.Label(top, text="Query:", bg=C["card"]).pack(anchor="w", padx=12, pady=(12, 4))
+        query_var = tk.StringVar()
+        ttk.Entry(top, textvariable=query_var, width=70).pack(padx=12, fill="x", pady=(0, 8))
+        tk.Label(top, text="Top K:", bg=C["card"]).pack(anchor="w", padx=12)
+        top_k_var = tk.IntVar(value=10)
+        ttk.Spinbox(top, from_=1, to=100, textvariable=top_k_var, width=10).pack(anchor="w", padx=12, pady=(0, 8))
+        ttk.Checkbutton(top, text="Hybrid (vector + BM25)", variable=tk.BooleanVar(value=True)).pack(anchor="w", padx=12, pady=(0, 8))
+        def do():
+            query = query_var.get().strip()
+            if not query:
+                return
+            res = rt.dispatch("source_manager", {"operation": "search", "query": query, "top_k": top_k_var.get(), "hybrid": True})
+            top.destroy()
+            if res.get("status") == "ok":
+                self.popup_json(f"Search: {query}", res)
+            else:
+                messagebox.showerror("Toolshed", res.get("message", "Unknown error"), parent=self)
+        ttk.Button(top, text="Search", command=do).pack(pady=12)
+
+    def _sources_reindex(self):
+        if not messagebox.askyesno("Toolshed", "Rebuild the entire FAISS/BM25 index from all chunks?", parent=self):
+            return
+        def done(res):
+            messagebox.showinfo("Toolshed", "Reindexed" if res.get("status") == "ok" else f"Failed: {res.get('message', '')}", parent=self)
+            self.goto_refresh("notebook:sources")
+        self.run_async(lambda: rt.dispatch("source_manager", {"operation": "reindex"}), done)
+
+    # ---- Notebook: Agents
+    def page_agents_notebook(self):
+        self.header("Agents", "Spawn and manage specialized AI agents with shared context and tool access.")
+        bar = tk.Frame(self.main, bg=C["bg"])
+        bar.pack(fill="x", padx=28, pady=(0, 6))
+        ttk.Button(bar, text="Refresh", command=lambda: self.goto_refresh("notebook:agents")).pack(side="left")
+        ttk.Button(bar, text="Spawn Agent", command=self._agents_spawn).pack(side="left", padx=4)
+
+        tree = ttk.Treeview(self.main, style="Data.Treeview", columns=("persona", "status", "tools", "tokens", "cost"), show="tree headings")
+        tree.heading("#0", text="Agent ID")
+        tree.heading("persona", text="Persona")
+        tree.column("persona", width=100)
+        tree.heading("status", text="Status")
+        tree.column("status", width=80, anchor="center")
+        tree.heading("tools", text="Tools")
+        tree.column("tools", width=120)
+        tree.heading("tokens", text="Tokens")
+        tree.column("tokens", width=80, anchor="center")
+        tree.heading("cost", text="Cost (USD)")
+        tree.column("cost", width=100, anchor="center")
+        tree.pack(fill="both", expand=True, padx=28, pady=(6, 24))
+        self._agents_refresh_tree(tree)
+
+    def _agents_refresh_tree(self, tree):
+        for i in tree.get_children():
+            tree.delete(i)
+        res = rt.dispatch("agent_orchestrator", {"operation": "list_agents"})
+        if res.get("status") == "ok":
+            for a in res.get("agents", []):
+                tools_str = ", ".join(a.get("tools", [])) if a.get("tools") else ""
+                tokens = a.get("tokens_used", 0)
+                cost = a.get("cost_usd", 0.0)
+                tree.insert("", "end", text=a.get("agent_id", ""),
+                           values=(a.get("persona", ""), a.get("status", ""), tools_str,
+                                   f"{tokens:,}", f"${cost:.4f}"))
+
+    def _agents_spawn(self):
+        top = tk.Toplevel(self)
+        top.title("Spawn Agent")
+        top.geometry("520x380")
+        top.configure(bg=C["card"])
+        from agents.runtime.toolshed_runtime import discover_skills
+        skills = list(discover_skills().keys())
+        
+        tk.Label(top, text="Agent ID:", bg=C["card"]).pack(anchor="w", padx=12, pady=(12, 4))
+        agent_id_var = tk.StringVar(value=f"agent-{int(time.time())%10000:04d}")
+        ttk.Entry(top, textvariable=agent_id_var, width=40).pack(padx=12, fill="x", pady=(0, 8))
+        
+        tk.Label(top, text="Persona:", bg=C["card"]).pack(anchor="w", padx=12)
+        persona_var = tk.StringVar(value="researcher")
+        persona_combo = ttk.Combobox(top, textvariable=persona_var, values=["researcher", "coder", "critic", "synthesizer", "planner", "custom"], state="readonly", width=20)
+        persona_combo.pack(padx=12, fill="x", pady=(0, 8))
+        
+        tk.Label(top, text="Custom Prompt (for custom persona):", bg=C["card"]).pack(anchor="w", padx=12)
+        custom_prompt = tk.Text(top, height=4, width=50, bg=C["code"], fg=C["text"])
+        custom_prompt.pack(padx=12, fill="x", pady=(0, 8))
+        
+        tk.Label(top, text="Tools (select):", bg=C["card"]).pack(anchor="w", padx=12)
+        tool_vars = {}
+        tool_frame = tk.Frame(top, bg=C["card"])
+        tool_frame.pack(fill="x", padx=12, pady=(0, 8))
+        for i, skill in enumerate(sorted(skills)):
+            var = tk.BooleanVar()
+            tool_vars[skill] = var
+            row = i // 3
+            col = i % 3
+            ttk.Checkbutton(tool_frame, text=skill, variable=var).grid(row=row, column=col, sticky="w", padx=4, pady=2)
+
+        def do():
+            aid = agent_id_var.get().strip()
+            persona = persona_var.get()
+            tools = [s for s, v in tool_vars.items() if v.get()]
+            if not aid or not persona:
+                messagebox.showerror("Toolshed", "Agent ID and persona required", parent=top)
+                return
+            if persona == "custom" and not custom_prompt.get("1.0", "end").strip():
+                messagebox.showerror("Toolshed", "Custom prompt required for custom persona", parent=top)
+                return
+            res = rt.dispatch("agent_orchestrator", {
+                "operation": "spawn_agent", "agent_id": aid, "persona": persona,
+                "custom_prompt": custom_prompt.get("1.0", "end").strip() if persona == "custom" else "",
+                "tools": tools
+            })
+            top.destroy()
+            if res.get("status") == "ok":
+                messagebox.showinfo("Toolshed", f"Agent spawned: {aid}", parent=self)
+                self.goto_refresh("notebook:agents")
+            else:
+                messagebox.showerror("Toolshed", res.get("message", "Unknown error"), parent=self)
+        ttk.Button(top, text="Spawn", command=do).pack(pady=12)
+
+    # ---- Notebook: Workspaces
+    def page_workspaces(self):
+        self.header("Workspaces", "Create and manage collaborative workspaces with sources, agents, and live staging areas.")
+        bar = tk.Frame(self.main, bg=C["bg"])
+        bar.pack(fill="x", padx=28, pady=(0, 6))
+        ttk.Button(bar, text="Refresh", command=lambda: self.goto_refresh("notebook:workspaces")).pack(side="left")
+        ttk.Button(bar, text="Create Workspace", command=self._workspaces_create).pack(side="left", padx=4)
+
+        tree = ttk.Treeview(self.main, style="Data.Treeview", columns=("owner", "status", "sources", "agents", "updated"), show="tree headings")
+        tree.heading("#0", text="Workspace")
+        tree.heading("owner", text="Owner")
+        tree.column("owner", width=100)
+        tree.heading("status", text="Status")
+        tree.column("status", width=80, anchor="center")
+        tree.heading("sources", text="Sources")
+        tree.column("sources", width=70, anchor="center")
+        tree.heading("agents", text="Agents")
+        tree.column("agents", width=70, anchor="center")
+        tree.heading("updated", text="Updated")
+        tree.column("updated", width=180)
+        tree.pack(fill="both", expand=True, padx=28, pady=(6, 24))
+        self._workspaces_refresh_tree(tree)
+
+    def _workspaces_refresh_tree(self, tree):
+        for i in tree.get_children():
+            tree.delete(i)
+        res = rt.dispatch("workspace_manager", {"operation": "list"})
+        if res.get("status") == "ok":
+            for ws in res.get("workspaces", []):
+                updated = time.strftime("%Y-%m-%d %H:%M", time.localtime(ws.get("updated_at", 0))) if ws.get("updated_at") else ""
+                tree.insert("", "end", text=ws.get("name", ""),
+                           values=(ws.get("owner", ""), ws.get("status", ""),
+                                   ws.get("source_count", 0), ws.get("agent_count", 0), updated))
+
+    def _workspaces_create(self):
+        top = tk.Toplevel(self)
+        top.title("Create Workspace")
+        top.geometry("500x300")
+        top.configure(bg=C["card"])
+        tk.Label(top, text="Workspace ID:", bg=C["card"]).pack(anchor="w", padx=12, pady=(12, 4))
+        ws_id_var = tk.StringVar(value=f"ws-{int(time.time())%10000:04d}")
+        ttk.Entry(top, textvariable=ws_id_var, width=40).pack(padx=12, fill="x", pady=(0, 8))
+        tk.Label(top, text="Name:", bg=C["card"]).pack(anchor="w", padx=12)
+        name_var = tk.StringVar(value="New Workspace")
+        ttk.Entry(top, textvariable=name_var, width=40).pack(padx=12, fill="x", pady=(0, 8))
+        tk.Label(top, text="Description:", bg=C["card"]).pack(anchor="w", padx=12)
+        desc = tk.Text(top, height=4, width=50, bg=C["code"], fg=C["text"])
+        desc.pack(padx=12, fill="x", pady=(0, 8))
+        def do():
+            ws_id = ws_id_var.get().strip()
+            name = name_var.get().strip()
+            desc_text = desc.get("1.0", "end").strip()
+            if not ws_id or not name:
+                messagebox.showerror("Toolshed", "Workspace ID and name required", parent=top)
+                return
+            res = rt.dispatch("workspace_manager", {"operation": "create", "workspace_id": ws_id, "name": name, "description": desc_text})
+            top.destroy()
+            if res.get("status") == "ok":
+                messagebox.showinfo("Toolshed", f"Workspace created: {ws_id}", parent=self)
+                self.goto_refresh("notebook:workspaces")
+            else:
+                messagebox.showerror("Toolshed", res.get("message", "Unknown error"), parent=self)
+        ttk.Button(top, text="Create", command=do).pack(pady=12)
+
+    # ---- Notebook: Studio
+    def page_studio(self):
+        self.header("Studio", "Generate studio-quality productions from workspace sources using multi-agent orchestration.")
+        bar = tk.Frame(self.main, bg=C["bg"])
+        bar.pack(fill="x", padx=28, pady=(0, 6))
+        ttk.Button(bar, text="Refresh", command=lambda: self.goto_refresh("notebook:studio")).pack(side="left")
+        ttk.Button(bar, text="List Templates", command=self._studio_list_templates).pack(side="left", padx=4)
+        ttk.Button(bar, text="Create Template", command=self._studio_create_template).pack(side="left", padx=4)
+
+        nb = ttk.Notebook(self.main)
+        nb.pack(fill="both", expand=True, padx=28, pady=(6, 24))
+
+        # Generate tab
+        gen_tab = tk.Frame(nb, bg=C["card"])
+        nb.add(gen_tab, text="Generate")
+        self._studio_build_generate_tab(gen_tab)
+
+        # Preview tab
+        prev_tab = tk.Frame(nb, bg=C["card"])
+        nb.add(prev_tab, text="Preview")
+        self._studio_build_preview_tab(prev_tab)
+
+        # Templates tab
+        tmpl_tab = tk.Frame(nb, bg=C["card"])
+        nb.add(tmpl_tab, text="Templates")
+        self._studio_build_templates_tab(tmpl_tab)
+
+    def _studio_list_templates(self):
+        res = rt.dispatch("studio_producer", {"operation": "list_templates"})
+        if res.get("status") == "ok":
+            self.popup_json("Templates", res)
+
+    def _studio_create_template(self):
+        top = tk.Toplevel(self)
+        top.title("Create Template")
+        top.geometry("600x500")
+        top.configure(bg=C["card"])
+        tk.Label(top, text="Template ID:", bg=C["card"]).pack(anchor="w", padx=12, pady=(12, 4))
+        tid_var = tk.StringVar(value=f"custom-{int(time.time())%10000:04d}")
+        ttk.Entry(top, textvariable=tid_var, width=40).pack(padx=12, fill="x", pady=(0, 8))
+        tk.Label(top, text="Name:", bg=C["card"]).pack(anchor="w", padx=12)
+        name_var = tk.StringVar()
+        ttk.Entry(top, textvariable=name_var, width=40).pack(padx=12, fill="x", pady=(0, 8))
+        tk.Label(top, text="Category:", bg=C["card"]).pack(anchor="w", padx=12)
+        cat_var = tk.StringVar(value="custom")
+        ttk.Combobox(top, textvariable=cat_var, values=["audio", "education", "reference", "business", "analysis", "content", "custom"], width=20).pack(padx=12, fill="x", pady=(0, 8))
+        tk.Label(top, text="Description:", bg=C["card"]).pack(anchor="w", padx=12)
+        desc = tk.Text(top, height=3, width=50, bg=C["code"], fg=C["text"])
+        desc.pack(padx=12, fill="x", pady=(0, 8))
+        tk.Label(top, text="Parameters JSON:", bg=C["card"]).pack(anchor="w", padx=12)
+        params = tk.Text(top, height=4, width=50, bg=C["code"], fg=C["text"])
+        params.pack(padx=12, fill="x", pady=(0, 8))
+        tk.Label(top, text="Template (Jinja2):", bg=C["card"]).pack(anchor="w", padx=12)
+        tmpl = tk.Text(top, height=10, width=50, bg=C["code"], fg=C["text"])
+        tmpl.pack(padx=12, fill="both", expand=True, pady=(0, 8))
+        def do():
+            tid = tid_var.get().strip()
+            if not tid:
+                messagebox.showerror("Toolshed", "Template ID required", parent=top)
+                return
+            res = rt.dispatch("studio_producer", {
+                "operation": "create_template", "template_id": tid,
+                "template_name": name_var.get(), "template_category": cat_var.get(),
+                "template_description": desc.get("1.0", "end").strip(),
+                "parameters": json.loads(params.get("1.0", "end").strip() or "{}"),
+                "template_content": tmpl.get("1.0", "end").strip()
+            })
+            top.destroy()
+            if res.get("status") == "ok":
+                messagebox.showinfo("Toolshed", f"Template created: {tid}", parent=self)
+            else:
+                messagebox.showerror("Toolshed", res.get("message", "Unknown error"), parent=self)
+        ttk.Button(top, text="Create", command=do).pack(pady=12)
+
+    def _studio_build_generate_tab(self, tab):
+        left = tk.Frame(tab, bg=C["card"])
+        left.pack(side="left", fill="y", padx=12, pady=12)
+        right = tk.Frame(tab, bg=C["card"])
+        right.pack(side="right", fill="both", expand=True, padx=12, pady=12)
+
+        tk.Label(left, text="Template:", bg=C["card"], font=(UI, 10, "bold")).pack(anchor="w", pady=(0, 4))
+        res = rt.dispatch("studio_producer", {"operation": "list_templates"})
+        tmpl_ids = [t["template_id"] for t in res.get("templates", [])] if res.get("status") == "ok" else []
+        tmpl_var = tk.StringVar(value=tmpl_ids[0] if tmpl_ids else "")
+        tmpl_combo = ttk.Combobox(left, textvariable=tmpl_var, values=tmpl_ids, state="readonly", width=25)
+        tmpl_combo.pack(fill="x", pady=(0, 8))
+        
+        tk.Label(left, text="Workspace:", bg=C["card"], font=(UI, 10, "bold")).pack(anchor="w", pady=(8, 4))
+        ws_result = rt.dispatch("workspace_manager", {"operation": "list"})
+        ws_ids = [w["workspace_id"] for w in ws_result.get("workspaces", [])] if ws_result.get("status") == "ok" else []
+        ws_var = tk.StringVar(value=ws_ids[0] if ws_ids else "")
+        ws_combo = ttk.Combobox(left, textvariable=ws_var, values=ws_ids, state="readonly", width=25)
+        ws_combo.pack(fill="x", pady=(0, 8))
+        
+        tk.Label(left, text="Source IDs (optional, comma-separated):", bg=C["card"], font=(UI, 10, "bold")).pack(anchor="w", pady=(8, 4))
+        src_var = tk.StringVar()
+        ttk.Entry(left, textvariable=src_var, width=30).pack(fill="x", pady=(0, 8))
+        
+        tk.Label(left, text="Parameters (JSON):", bg=C["card"], font=(UI, 10, "bold")).pack(anchor="w", pady=(8, 4))
+        params_text = tk.Text(left, height=8, width=35, bg=C["code"], fg=C["text"])
+        params_text.insert("1.0", json.dumps({"topic": "AI Agents"}, indent=2))
+        params_text.pack(fill="x", pady=(0, 8))
+        
+        tk.Label(left, text="Output Format:", bg=C["card"], font=(UI, 10, "bold")).pack(anchor="w", pady=(8, 4))
+        fmt_var = tk.StringVar(value="markdown")
+        ttk.Combobox(left, textvariable=fmt_var, values=["markdown", "html", "pdf", "audio"], state="readonly", width=15).pack(fill="x", pady=(0, 8))
+        
+        def do_generate():
+            try:
+                params = json.loads(params_text.get("1.0", "end").strip() or "{}")
+            except json.JSONDecodeError as e:
+                messagebox.showerror("Toolshed", f"Invalid JSON: {e}", parent=self)
+                return
+            res = rt.dispatch("studio_producer", {
+                "operation": "generate",
+                "template_id": tmpl_var.get(),
+                "workspace_id": ws_var.get() or None,
+                "source_ids": [s.strip() for s in src_var.get().split(",") if s.strip()] if src_var.get() else None,
+                "parameters": params,
+                "format": fmt_var.get()
+            })
+            if res.get("status") == "ok":
+                self.popup_json("Production Generated", res)
+            else:
+                messagebox.showerror("Toolshed", res.get("message", "Unknown error"), parent=self)
+
+        ttk.Button(left, text="Generate", style="Accent.TButton", command=do_generate).pack(fill="x", pady=(8, 0))
+        ttk.Button(left, text="Preview", command=lambda: self._studio_preview(tmpl_var.get(), ws_var.get(), src_var.get(), json.loads(params_text.get("1.0", "end").strip() or "{}"))).pack(fill="x", pady=4)
+
+        # Right side - output
+        tk.Label(right, text="Output:", bg=C["card"], font=(UI, 10, "bold")).pack(anchor="w")
+        out_wrap, out_txt = self.text_box(right, "", height=25, mono=False, readonly=True)
+        out_wrap.pack(fill="both", expand=True)
+
+    def _studio_preview(self, template_id, workspace_id, source_ids, params):
+        res = rt.dispatch("studio_producer", {
+            "operation": "preview", "template_id": template_id,
+            "workspace_id": workspace_id or None,
+            "source_ids": [s.strip() for s in source_ids.split(",") if s.strip()] if source_ids else None,
+            "parameters": params
+        })
+        if res.get("status") == "ok":
+            self.popup_json("Preview", res)
+
+    def _studio_build_preview_tab(self, tab):
+        left = tk.Frame(tab, bg=C["card"])
+        left.pack(side="left", fill="y", padx=12, pady=12)
+        right = tk.Frame(tab, bg=C["card"])
+        right.pack(side="right", fill="both", expand=True, padx=12, pady=12)
+        
+        tk.Label(left, text="Template:", bg=C["card"], font=(UI, 10, "bold")).pack(anchor="w", pady=(0, 4))
+        res = rt.dispatch("studio_producer", {"operation": "list_templates"})
+        tmpl_ids = [t["template_id"] for t in res.get("templates", [])] if res.get("status") == "ok" else []
+        tmpl_var = tk.StringVar(value=tmpl_ids[0] if tmpl_ids else "")
+        ttk.Combobox(left, textvariable=tmpl_var, values=tmpl_ids, state="readonly", width=25).pack(fill="x", pady=(0, 8))
+        
+        ws_result = rt.dispatch("workspace_manager", {"operation": "list"})
+        ws_ids = [w["workspace_id"] for w in ws_result.get("workspaces", [])] if ws_result.get("status") == "ok" else []
+        ws_var = tk.StringVar(value=ws_ids[0] if ws_ids else "")
+        ttk.Combobox(left, textvariable=ws_var, values=ws_ids, state="readonly", width=25).pack(fill="x", pady=(0, 8))
+        
+        src_var = tk.StringVar()
+        tk.Label(left, text="Source IDs (optional, comma-separated):", bg=C["card"]).pack(anchor="w", pady=(8, 4))
+        ttk.Entry(left, textvariable=src_var, width=30).pack(fill="x", pady=(0, 8))
+        
+        tk.Label(left, text="Parameters (JSON):", bg=C["card"]).pack(anchor="w", pady=(8, 4))
+        params_text = tk.Text(left, height=8, width=35, bg=C["code"], fg=C["text"])
+        params_text.insert("1.0", json.dumps({"topic": "AI Agents"}, indent=2))
+        params_text.pack(fill="x", pady=(0, 8))
+        
+        def do_preview():
+            try:
+                params = json.loads(params_text.get("1.0", "end").strip() or "{}")
+            except json.JSONDecodeError as e:
+                messagebox.showerror("Toolshed", f"Invalid JSON: {e}", parent=self)
+                return
+            res = rt.dispatch("studio_producer", {
+                "operation": "preview", "template_id": tmpl_var.get(),
+                "workspace_id": ws_var.get() or None,
+                "source_ids": [s.strip() for s in src_var.get().split(",") if s.strip()] if src_var.get() else None,
+                "parameters": params
+            })
+            if res.get("status") == "ok":
+                self.popup_json("Preview", res)
+            else:
+                messagebox.showerror("Toolshed", res.get("message", "Unknown error"), parent=self)
+        
+        ttk.Button(left, text="Preview", style="Accent.TButton", command=do_preview).pack(fill="x", pady=(8, 0))
+        
+        # Right side preview output
+        tk.Label(right, text="Preview Output:", bg=C["card"], font=(UI, 10, "bold")).pack(anchor="w")
+        out_wrap, out_txt = self.text_box(right, "", height=25, mono=False, readonly=True)
+        out_wrap.pack(fill="both", expand=True)
+
+    def _studio_build_templates_tab(self, tab):
+        left = tk.Frame(tab, bg=C["card"])
+        left.pack(side="left", fill="y", padx=12, pady=12)
+        right = tk.Frame(tab, bg=C["card"])
+        right.pack(side="right", fill="both", expand=True, padx=12, pady=12)
+
+        tk.Label(left, text="Templates:", bg=C["card"], font=(UI, 10, "bold")).pack(anchor="w")
+        tree = ttk.Treeview(left, style="Data.Treeview", columns=("category", "builtin"), show="tree headings")
+        tree.heading("#0", text="Template")
+        tree.heading("category", text="Category")
+        tree.column("category", width=80)
+        tree.heading("builtin", text="Builtin")
+        tree.column("builtin", width=60, anchor="center")
+        tree.pack(fill="both", expand=True, pady=(4, 0))
+        
+        res = rt.dispatch("studio_producer", {"operation": "list_templates"})
+        if res.get("status") == "ok":
+            for t in res.get("templates", []):
+                tree.insert("", "end", text=t["name"], values=(t["category"], "yes" if t.get("builtin") else "no"))
+        
+        tk.Label(left, text="Create New Template:", bg=C["card"], font=(UI, 10, "bold")).pack(anchor="w", pady=(12, 4))
+        ttk.Button(left, text="Create Template", command=self._studio_create_template).pack(fill="x")
+        ttk.Button(left, text="Delete Template", command=self._studio_delete_template).pack(fill="x", pady=4)
+        
+        # Right side - template details
+        tk.Label(right, text="Template Details:", bg=C["card"], font=(UI, 10, "bold")).pack(anchor="w")
+        detail_wrap, detail_txt = self.text_box(right, "", height=25, mono=False, readonly=True)
+        detail_wrap.pack(fill="both", expand=True)
+        
+        def on_select(event):
+            sel = tree.selection()
+            if sel:
+                tid = tree.item(sel[0])["text"]
+                t = _load_template(tid)
+                if t:
+                    self.set_text(detail_txt, json.dumps(t, indent=2))
+        tree.bind("<<TreeviewSelect>>", on_select)
+
+    def _studio_delete_template(self):
+        top = tk.Toplevel(self)
+        top.title("Delete Template")
+        top.geometry("400x150")
+        top.configure(bg=C["card"])
+        res = rt.dispatch("studio_producer", {"operation": "list_templates"})
+        tmpl_ids = [t["template_id"] for t in res.get("templates", []) if not t.get("builtin")] if res.get("status") == "ok" else []
+        if not tmpl_ids:
+            messagebox.showinfo("Toolshed", "No custom templates to delete", parent=top)
+            top.destroy()
+            return
+        tk.Label(top, text="Select template to delete:", bg=C["card"]).pack(anchor="w", padx=12, pady=12)
+        tid_var = tk.StringVar(value=tmpl_ids[0])
+        ttk.Combobox(top, textvariable=tid_var, values=tmpl_ids, state="readonly", width=35).pack(padx=12, fill="x", pady=(0, 12))
+        def do():
+            res = rt.dispatch("studio_producer", {"operation": "delete_template", "template_id": tid_var.get()})
+            top.destroy()
+            if res.get("status") == "ok":
+                messagebox.showinfo("Toolshed", "Template deleted", parent=self)
+            else:
+                messagebox.showerror("Toolshed", res.get("message", "Unknown error"), parent=self)
+        ttk.Button(top, text="Delete", command=do).pack(pady=12)
+
+def _load_template(template_id: str):
+    path = Path(__file__).resolve().parents[1] / "state" / "stores" / "studio_producer" / "templates" / f"{template_id}.json"
+    if path.exists():
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return None
 
 
 def main():

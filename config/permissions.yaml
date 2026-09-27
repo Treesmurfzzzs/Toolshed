@@ -33,17 +33,13 @@ roles:
       - clipboard_manager
       - environment_capture
       - workflow_template_manager
-      - pipeline_executor
-      - workflow_deployer
       - windows_service_manager
       - windows_event_log
       - scheduled_task_manager
       - health_check
-      - source_manager
-      - model_gateway
-      - agent_orchestrator
-      - workspace_manager
-      - studio_producer
+    # Held until opencode's fixes land (Tree, 2026-09-27): pipeline_executor, workflow_deployer,
+    # model_gateway, source_manager, agent_orchestrator, workspace_manager, studio_producer,
+    # remote_context_sync (infra-operator). See shared_store toolshed/review_notebook_skills.
     allowed_targets: []
 
   # Remote, VM and cluster control. allowed_targets lists the machines /
@@ -62,5 +58,4 @@ roles:
       - cluster_job_dispatch
       - cluster_health_monitor
       - cluster_sync
-      - remote_context_sync
     allowed_targets: [wsl-ubuntu, wsl-kvm, wsl-k3s]

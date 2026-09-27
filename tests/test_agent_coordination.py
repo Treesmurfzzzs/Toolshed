@@ -327,6 +327,13 @@ class RuntimeRetryRule(unittest.TestCase):
                                ("agent_workflow_coordinator", {"operation": "start"})):
             with self.subTest(skill=skill):
                 self.assertFalse(rt.is_read_only(skill, payload))
+        for skill, payload in (("model_gateway", {"operation": "chat"}), ("model_gateway", {"operation": "embed"}),
+                               ("source_manager", {"operation": "ingest_url"}), ("source_manager", {"operation": "chunk"}),
+                               ("studio_producer", {"operation": "generate"}), ("environment_capture", {"operation": "restore"}),
+                               ("agent_orchestrator", {"operation": "spawn_agent"}),
+                               ("workspace_manager", {"operation": "create"})):
+            with self.subTest(skill=skill, payload=payload):      # paid API calls and writes
+                self.assertFalse(rt.is_read_only(skill, payload))
         for skill, op in (("agent_message_bus", "history"), ("agent_knowledge_share", "search"),
                           ("agent_session_registry", "list"), ("agent_workflow_coordinator", "get_log")):
             with self.subTest(skill=skill, op=op):

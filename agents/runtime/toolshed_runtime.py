@@ -53,21 +53,17 @@ CATEGORY_ORDER = ["local", "remote", "hypervisor", "cluster", "safety"]
 # write, or the read operations of skills that also write (publish/put/register
 # must never be replayed). See is_read_only().
 READ_ONLY_SKILLS = {"system_profile", "remote_monitor", "vm_remote_access",
-                     "cluster_node_discovery", "cluster_health_monitor", "restricted_exec",
-                     "windows_event_log", "context_summarizer", "context_compressor",
-                     "health_check", "source_manager", "model_gateway", "agent_orchestrator",
-                     "workspace_manager", "studio_producer"}
+                    "cluster_node_discovery", "cluster_health_monitor", "restricted_exec",
+                    "windows_event_log", "context_summarizer", "context_compressor", "health_check"}
+# Read operations of skills that also write. Deliberately absent: restore, import, embed,
+# chunk (write or call paid APIs), and every model_gateway call except list_models.
 READ_ONLY_OPS = {"read", "list", "stat", "status", "list_vms", "host_stats", "query",
-                  "metrics", "tail_log", "watch_process", "get", "search", "history",
-                  "list_topics", "list_subscriptions", "get_log", "list_logs",
-                  "summarize", "summarize_file", "summarize_messages", "analyze",
-                  "decompress", "check_budget", "status", "list_bundles", "list",
-                  "paste", "history", "search", "list_namespaces", "events",
-                  "restore", "diff", "export", "get", "list", "validate", "export",
-                  "get_log", "list", "status", "list", "logs", "check", "doctor", "validate_config",
-                  "search", "list_sources", "get_source", "chunk", "list_models", "embed", "estimate_cost",
-                  "get_status", "list_agents", "get_agent_context", "open", "get_staging", "get_staging_users",
-                  "list_templates", "preview", "export"}
+                 "metrics", "tail_log", "watch_process", "get", "search", "history",
+                 "list_topics", "list_subscriptions", "get_log", "list_logs",
+                 "check_budget", "list_bundles", "paste", "list_namespaces", "events", "diff",
+                 "validate", "logs", "check", "doctor", "validate_config", "list_sources",
+                 "get_source", "list_models", "estimate_cost", "get_status", "list_agents",
+                 "get_agent_context", "get_staging", "get_staging_users", "list_templates", "preview"}
 TRANSIENT_ERRORS = {tc.ERR_TIMEOUT}
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW: no console flash
 
@@ -103,7 +99,7 @@ EXAMPLES = {
     "app_packager": {"entry": "C:/path/to/your_app/main.py", "name": "MyApp", "version": "0.1.0",
                      "extra_files": ["README.md"]},
     "windows_service_manager": {"operation": "status", "name": "Spooler"},
-"windows_event_log": {"operation": "query", "log": "System", "level": ["error", "warning"], "since_hours": 24,
+    "windows_event_log": {"operation": "query", "log": "System", "level": ["error", "warning"], "since_hours": 24,
                           "max_events": 20},
     "scheduled_task_manager": {"operation": "create", "name": "daily-profile", "skill": "system_profile",
                                 "payload": {"fields": ["cpu", "mem", "disk"]}, "trigger": {"type": "daily", "at": "09:00"}},

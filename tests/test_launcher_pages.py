@@ -106,6 +106,24 @@ class Pages(unittest.TestCase):
             if p.get("parent"):
                 self.assertLess(iids.index(p["parent"]), iids.index(p["iid"]))
 
+    def test_launcher_hook_registers_and_opens_pages(self):
+        nav = self.app.nav
+        for iid in ("live-agents", "windows", "windows:services", "health"):
+            self.assertTrue(nav.exists(iid), iid)
+        self.assertEqual(nav.parent("windows:events"), "windows")
+        top = list(nav.get_children(""))
+        self.assertEqual(top.index("audit") + 1, min(top.index(i) for i in ("live-agents", "windows", "health")))
+        self.app.goto("health")
+        self.app.update()
+        self.assertEqual(self.calls[0], ("health_check", {"operation": "check"}))
+
+    def test_a_failing_result_callback_does_not_stop_the_result_loop(self):
+        seen = []
+        self.app._queue.put((lambda res: 1 / 0, {}))
+        self.app._queue.put((lambda res: seen.append(res), {"n": 1}))
+        self.app._poll()
+        self.assertEqual(seen, [{"n": 1}])
+
     def test_live_agents_page_reads_the_stores(self):
         shutil.rmtree(s.ROOT / "state" / "stores", ignore_errors=True)
         reg, wf = s.script("agent_session_registry"), s.script("agent_workflow_coordinator")
