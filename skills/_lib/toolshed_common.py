@@ -199,6 +199,10 @@ def which(cmd):
 
 
 def ok(**fields):
+    # A skill's own "status" field would overwrite the envelope and make a success read as a
+    # failure. Keep it, under "state" (or "status_value" if "state" is taken). Name it better at source.
+    if "status" in fields:
+        fields["state" if "state" not in fields else "status_value"] = fields.pop("status")
     return {"status": "ok", **fields}
 
 

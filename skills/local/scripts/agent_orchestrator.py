@@ -81,7 +81,7 @@ def _publish_agent_event(agent_id: str, event_type: str, data: Dict):
             "operation": "publish",
             "topic": f"agent.{agent_id}.events",
             "payload": {"event": event_type, "agent_id": agent_id, "data": data, "timestamp": time.time()}
-        }, actor="agent_orchestrator")
+        })   # as the calling actor (TOOLSHED_ACTOR); a made-up actor has no role and is always denied
     except Exception:
         pass
 
@@ -179,15 +179,17 @@ def run(req):
             pass
 
         _publish_agent_event(agent_id, "spawned", {"persona": persona, "tools": tools})
-        return tc.ok(agent_id=agent_id, persona=persona, status="idle", created_at=now,
+        return tc.ok(agent_id=agent_id, persona=persona, agent_status="idle", created_at=now,
                      tools=tools, context_keys=list(agent["context"].keys()))
 
     agent_id = req.get("agent_id")
-    if not agent_id:
-        return tc.err(tc.ERR_INVALID_INPUT, "agent_id required")
-    agent = _load_agent(agent_id)
-    if not agent:
-        return tc.err(tc.ERR_NOT_FOUND, f"agent {agent_id!r} not found")
+    agent = None
+    if op != "list_agents":                  # the only operation that isn't about one agent
+        if not agent_id:
+            return tc.err(tc.ERR_INVALID_INPUT, "agent_id required")
+        agent = _load_agent(agent_id)
+        if not agent:
+            return tc.err(tc.ERR_NOT_FOUND, f"agent {agent_id!r} not found")
 
     if op == "run_task":
         task = req.get("task")
@@ -341,7 +343,7 @@ Execute the task and provide the result."""
             rt_dispatch("agent_session_registry", {"operation": "deregister", "agent_id": agent_id})
         except Exception:
             pass
-        return tc.ok(agent_id=agent_id, status="terminated")
+        return tc.ok(agent_id=agent_id, agent_status="terminated")
 
     elif op == "list_agents":
         agents = []

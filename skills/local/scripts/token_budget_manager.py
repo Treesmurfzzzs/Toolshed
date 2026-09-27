@@ -90,7 +90,7 @@ def run(req):
             "updated_at": time.time(),
         }
         _save(session_id, data)
-        return tc.ok(session_id=session_id, budget_tokens=budget, tokens_used=0, tokens_remaining=budget, usage_percent=0.0, status="ok")
+        return tc.ok(session_id=session_id, budget_tokens=budget, tokens_used=0, tokens_remaining=budget, usage_percent=0.0, budget_status="ok")
 
     session = _load(session_id)
     if not session:

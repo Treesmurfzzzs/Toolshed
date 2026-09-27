@@ -72,6 +72,16 @@ SUPPORTED_EXTENSIONS = {
 MAX_SOURCES = 100
 MAX_CHUNKS_PER_SOURCE = 1000
 MAX_TOTAL_CHUNKS = 50000
+MAX_FETCH_BYTES = 10 * 1024 * 1024          # cap on any single URL / subtitle download
+GITHUB_REPO = re.compile(r"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(\.git)?/?$")
+GIT_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$")
+
+
+def _read_capped(resp):
+    data = resp.read(MAX_FETCH_BYTES + 1)
+    if len(data) > MAX_FETCH_BYTES:
+        raise ValueError(f"download exceeds {MAX_FETCH_BYTES // (1024 * 1024)} MB")
+    return data
 DEFAULT_CHUNK_SIZE = 512
 DEFAULT_CHUNK_OVERLAP = 50
 DEFAULT_EMBEDDER = "local"
@@ -343,6 +353,25 @@ def _search_bm25(query: str, bm25, top_k: int):
     return scores[top_indices], top_indices
 
 
+def _keyword_search(query, chunk_list, top_k):
+    """Stdlib TF-IDF over chunk texts: [(score, chunk)], best first."""
+    import math
+    from collections import Counter
+    terms = set(re.findall(r"\w+", query.lower()))
+    docs = [(c, Counter(re.findall(r"\w+", c.get("text", "").lower()))) for c in chunk_list]
+    if not terms or not docs:
+        return []
+    df = {t: sum(1 for _, words in docs if words[t]) for t in terms}
+    scored = []
+    for chunk, words in docs:
+        total = sum(words.values())
+        score = sum(words[t] / total * math.log(1 + len(docs) / df[t]) for t in terms if total and words[t])
+        if score > 0:
+            scored.append((score, chunk))
+    scored.sort(key=lambda pair: -pair[0])
+    return scored[:top_k]
+
+
 def _hybrid_search(query: str, query_embedding: np.ndarray, top_k: int, hybrid: bool):
     chunks = _load_chunks()
     if not chunks:
@@ -463,7 +492,7 @@ def run(req):
             req_obj = urllib.request.Request(url, headers={"User-Agent": "Toolshed/1.0"})
             with urllib.request.urlopen(req_obj, timeout=30) as resp:
                 content_type = resp.headers.get("Content-Type", "")
-                html = resp.read().decode("utf-8", errors="replace")
+                html = _read_capped(resp).decode("utf-8", errors="replace")
         except Exception as e:
             return tc.err(tc.ERR_TIMEOUT, f"failed to fetch URL: {e}")
 
@@ -551,8 +580,8 @@ def run(req):
                     for sub in info["subtitles"]["en"]:
                         if sub.get("ext") == "vtt":
                             import urllib.request
-                            with urllib.request.urlopen(sub["url"]) as resp:
-                                vtt = resp.read().decode("utf-8")
+                            with urllib.request.urlopen(sub["url"], timeout=30) as resp:
+                                vtt = _read_capped(resp).decode("utf-8", errors="replace")
                                 # Parse VTT
                                 lines = vtt.split("\n")
                                 for line in lines:
@@ -603,11 +632,19 @@ def run(req):
 
     elif op == "ingest_github":
         repo_url = req.get("repo_url")
-        if not repo_url or "github.com" not in repo_url:
-            return tc.err(tc.ERR_INVALID_INPUT, "valid GitHub repo URL required")
+        # Only public https GitHub repos: no local paths, file:// or other transports, and nothing that
+        # git could read as an option.
+        if not isinstance(repo_url, str) or not GITHUB_REPO.match(repo_url):
+            return tc.err(tc.ERR_INVALID_INPUT, "repo_url must look like https://github.com/<owner>/<repo>")
 
         branch = req.get("branch", "main")
-        patterns = req.get("file_patterns", ["**/*.py", "**/*.js", "**/*.ts", "**/*.md", "**/*.txt", "**/*.py", "**/*.json", "**/*.yaml", "**/*.yml"])
+        if not isinstance(branch, str) or not GIT_REF.match(branch) or ".." in branch:
+            return tc.err(tc.ERR_INVALID_INPUT, "branch must be a plain branch or tag name")
+        patterns = req.get("file_patterns", ["**/*.py", "**/*.js", "**/*.ts", "**/*.md", "**/*.txt", "**/*.json", "**/*.yaml", "**/*.yml"])
+        if not isinstance(patterns, list) or not all(isinstance(x, str) and x and ".." not in x
+                                                     and not x.startswith(("/", "\\")) and ":" not in x
+                                                     for x in patterns):
+            return tc.err(tc.ERR_INVALID_INPUT, "file_patterns must be relative glob patterns without '..'")
 
         source_id = req.get("source_id") or f"src-{uuid.uuid4().hex[:12]}"
         if source_id in sources:
@@ -615,14 +652,24 @@ def run(req):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             try:
-                subprocess.run(["git", "clone", "--depth", "1", "--branch", branch, repo_url, tmpdir],
-                               check=True, capture_output=True, timeout=60)
+                # never prompt for credentials (a private repo must fail, not hang on a login window)
+                env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+                subprocess.run(["git", "-c", "core.symlinks=false", "clone", "--depth", "1", "--branch", branch,
+                                "--", repo_url, tmpdir],
+                               check=True, capture_output=True, timeout=120, env=env, stdin=subprocess.DEVNULL)
             except subprocess.CalledProcessError as e:
-                return tc.err(tc.ERR_TIMEOUT, f"git clone failed: {e.stderr.decode()[:200]}")
+                return tc.err(tc.ERR_INVALID_INPUT, f"git clone failed: {e.stderr.decode(errors='replace')[:200]}")
+            except subprocess.TimeoutExpired:
+                return tc.err(tc.ERR_TIMEOUT, "git clone took longer than 120s")
+            except FileNotFoundError:
+                return tc.err(tc.ERR_NOT_IMPLEMENTED, "git is not installed")
+            root = Path(tmpdir).resolve()
 
             all_text = []
             for pattern in patterns:
                 for filepath in Path(tmpdir).rglob(pattern):
+                    if filepath.is_symlink() or root not in filepath.resolve().parents:
+                        continue       # a repo can't make us read files outside the clone
                     if filepath.is_file() and filepath.suffix.lower() in SUPPORTED_EXTENSIONS:
                         try:
                             text = _extract_text_from_file(filepath)
@@ -737,25 +784,27 @@ def run(req):
         if not all_chunks:
             return tc.ok(results=[])
 
-        embedder_type = req.get("embedder", cfg["embedder"])
-        embedder = _get_embedder(embedder_type)
-        query_embedding = embedder([query])[0]
-
-        index = _load_faiss_index(INDEX_FILE)
-        if not index:
-            return tc.err(tc.ERR_NOT_IMPLEMENTED, "index not built, run index operation first")
-
-        chunk_list = list(chunks.values())
-        results = _hybrid_search(query, query_embedding, top_k, hybrid)
+        # Vector/hybrid search needs the optional embedding + FAISS packages and a built index;
+        # without them, fall back to stdlib keyword scoring instead of failing.
+        scored, mode = None, "vector"
+        try:
+            embedder = _get_embedder(req.get("embedder", cfg["embedder"]))
+            query_embedding = embedder([query])[0]
+            if _load_faiss_index(INDEX_FILE):
+                scored = [(None, c) for c in _hybrid_search(query, query_embedding, top_k, hybrid)]
+        except (RuntimeError, ImportError, OSError, NameError, AttributeError):
+            scored = None
+        if scored is None:
+            scored, mode = _keyword_search(query, all_chunks, top_k), "keyword"
 
         output = []
-        for chunk in results[:top_k]:
+        for score, chunk in scored[:top_k]:
             source = _load_sources().get(chunk["source_id"], {})
             output.append({
                 "source_id": chunk["source_id"],
                 "chunk_id": chunk["chunk_id"],
                 "text": chunk["text"],
-                "score": 1.0,  # placeholder
+                "score": round(score, 4) if score is not None else None,
                 "metadata": {
                     "source_type": source.get("source_type"),
                     "file_name": source.get("file_name"),
@@ -765,7 +814,7 @@ def run(req):
                     "chunk_index": chunk["index"],
                 }
             })
-        return tc.ok(results=output, query=query, count=len(output))
+        return tc.ok(results=output, query=query, count=len(output), search_mode=mode)
 
     elif op == "list_sources":
         sources = _load_sources()

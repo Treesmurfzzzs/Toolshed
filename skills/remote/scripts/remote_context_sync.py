@@ -126,17 +126,35 @@ def _create_bundle(bundle_name, data):
     return manifest
 
 
-def _extract_bundle(bundle_name, target_dir):
-    bundle_file = _bundle_path(bundle_name)
-    with tarfile.open(bundle_file, "r:gz") as tar:
-        tar.extractall(target_dir)
-    data_file = Path(target_dir) / "data.json"
-    if data_file.exists():
-        return json.loads(data_file.read_text(encoding="utf-8"))
-    return {}
+MAX_BUNDLE_DATA = 50 * 1024 * 1024
+
+
+def _extract_bundle(bundle_name, target_dir=None):
+    """data.json from a bundle, read in memory - nothing from a (possibly remote) archive is
+    extracted to disk, so its member names can't write outside the store."""
+    with tarfile.open(_bundle_path(bundle_name), "r:gz") as tar:
+        try:
+            member = tar.getmember("data.json")
+        except KeyError:
+            return {}
+        if not member.isfile() or member.size > MAX_BUNDLE_DATA:
+            raise ValueError("bundle data.json is missing, not a file, or too large")
+        return json.loads(tar.extractfile(member).read().decode("utf-8"))
+
+
+SAFE_KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def _safe(kind, key, skipped):
+    """Names from a bundle become file names: only plain names, never paths."""
+    if isinstance(key, str) and SAFE_KEY.match(key) and ".." not in key:
+        return True
+    skipped.append(f"{kind}:{key!r}")
+    return False
 
 
 def _apply_data(data):
+    skipped = []
     root = tc.toolshed_root()
     state_dir = root / "state" / "stores"
 
@@ -144,6 +162,8 @@ def _apply_data(data):
         ks_dir = state_dir / "agent_knowledge_share"
         ks_dir.mkdir(parents=True, exist_ok=True)
         for ns, ns_data in data["knowledge"].items():
+            if not _safe("knowledge", ns, skipped):
+                continue
             ns_file = ks_dir / f"{ns}.json"
             with tc.file_lock(ns_file):
                 tc.atomic_write(ns_file, json.dumps(ns_data, indent=2, sort_keys=True))
@@ -158,6 +178,8 @@ def _apply_data(data):
         wf_dir = state_dir / "agent_workflow_coordinator" / "workflows"
         wf_dir.mkdir(parents=True, exist_ok=True)
         for wf_id, wf_data in data["workflows"].items():
+            if not _safe("workflow", wf_id, skipped):
+                continue
             wf_file = wf_dir / f"{wf_id}.json"
             with tc.file_lock(wf_file):
                 tc.atomic_write(wf_file, json.dumps(wf_data, indent=2, sort_keys=True))
@@ -166,66 +188,49 @@ def _apply_data(data):
         tb_dir = state_dir / "token_budget"
         tb_dir.mkdir(parents=True, exist_ok=True)
         for sess_id, sess_data in data["tokens"].items():
+            if not _safe("tokens", sess_id, skipped):
+                continue
             sess_file = tb_dir / f"{sess_id}.json"
             with tc.file_lock(sess_file):
                 tc.atomic_write(sess_file, json.dumps(sess_data, indent=2, sort_keys=True))
+    return skipped
+
+
+def _machine(machine):
+    """machines.yaml entry, or (None, why not)."""
+    entry, error = tc.get_entry("machines.yaml", "machines", machine)
+    return entry, error or (tc.machine_auth_error(entry) if entry else None)
+
+
+def _scp(machine, source, dest):
+    """Copy with Toolshed's ssh options (key-only, own known_hosts, port). The local side is passed as
+    a bare file name from its own folder - scp would read a drive-letter path (C:...) as a host called "C"."""
+    entry, error = _machine(machine)
+    if error:
+        return False, error
+    local = Path(dest if isinstance(source, tuple) else source)
+    local_name = local.name
+    args = tc.scp_args(entry, source if isinstance(source, tuple) else local_name,
+                       local_name if isinstance(source, tuple) else dest)
+    _, err, code = tc.run_cmd(args, timeout=120, cwd=str(local.parent))
+    return code == 0, err
 
 
 def _ssh_put(machine, local_path, remote_path):
-    """Upload file via scp."""
-    from agents.runtime.toolshed_runtime import config_entries
-    machines = config_entries("machines.yaml", "machines") or []
-    machine_config = next((m for m in machines if m.get("name") == machine), None)
-    if not machine_config:
-        return False, f"machine {machine} not configured"
-    host = machine_config.get("host")
-    user = machine_config.get("user", os.environ.get("USERNAME", "user"))
-    key = machine_config.get("identity_file")
-    cmd = ["scp"]
-    if key:
-        cmd += ["-i", key]
-    cmd += ["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no"]
-    cmd += [str(local_path), f"{user}@{host}:{remote_path}"]
-    result = subprocess.run(cmd, capture_output=True, timeout=60)
-    return result.returncode == 0, result.stderr.decode() if result.stderr else ""
+    return _scp(machine, Path(local_path), ("remote", remote_path))
 
 
 def _ssh_get(machine, remote_path, local_path):
-    """Download file via scp."""
-    from agents.runtime.toolshed_runtime import config_entries
-    machines = config_entries("machines.yaml", "machines") or []
-    machine_config = next((m for m in machines if m.get("name") == machine), None)
-    if not machine_config:
-        return False, f"machine {machine} not configured"
-    host = machine_config.get("host")
-    user = machine_config.get("user", os.environ.get("USERNAME", "user"))
-    key = machine_config.get("identity_file")
-    cmd = ["scp"]
-    if key:
-        cmd += ["-i", key]
-    cmd += ["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no"]
-    cmd += [f"{user}@{host}:{remote_path}", str(local_path)]
-    result = subprocess.run(cmd, capture_output=True, timeout=60)
-    return result.returncode == 0, result.stderr.decode() if result.stderr else ""
+    Path(local_path).parent.mkdir(parents=True, exist_ok=True)
+    return _scp(machine, ("remote", remote_path), Path(local_path))
 
 
 def _ssh_exec(machine, command):
-    """Execute command via ssh."""
-    from agents.runtime.toolshed_runtime import config_entries
-    machines = config_entries("machines.yaml", "machines") or []
-    machine_config = next((m for m in machines if m.get("name") == machine), None)
-    if not machine_config:
-        return False, "", f"machine {machine} not configured"
-    host = machine_config.get("host")
-    user = machine_config.get("user", os.environ.get("USERNAME", "user"))
-    key = machine_config.get("identity_file")
-    cmd = ["ssh"]
-    if key:
-        cmd += ["-i", key]
-    cmd += ["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no"]
-    cmd += [f"{user}@{host}", command]
-    result = subprocess.run(cmd, capture_output=True, timeout=60)
-    return result.returncode == 0, result.stdout.decode(), result.stderr.decode()
+    entry, error = _machine(machine)
+    if error:
+        return False, "", error
+    out, err, code = tc.run_cmd(tc.ssh_args(entry, command), timeout=60)
+    return code == 0, out, err
 
 
 def run(req):
@@ -284,12 +289,15 @@ def run(req):
         if not ok:
             return tc.err(tc.ERR_TIMEOUT, f"scp manifest download failed: {err}")
 
-        with tempfile.TemporaryDirectory() as tmp:
-            data = _extract_bundle(bundle_name, tmp)
-            _apply_data(data)
+        try:
+            data = _extract_bundle(bundle_name)
+        except (ValueError, tarfile.TarError, json.JSONDecodeError) as e:
+            return tc.err(tc.ERR_INVALID_INPUT, f"downloaded bundle is not valid: {e}")
+        skipped = _apply_data(data if isinstance(data, dict) else {})
 
         manifest = _load_manifest(bundle_name)
-        return tc.ok(bundle_name=bundle_name, machine=machine, direction="download", synced_items=manifest.get("items", []), bytes_transferred=manifest.get("size", 0), duration_ms=0)
+        return tc.ok(bundle_name=bundle_name, machine=machine, direction="download", synced_items=manifest.get("items", []),
+                     bytes_transferred=manifest.get("size", 0), duration_ms=0, skipped_unsafe_names=skipped)
 
     elif op == "list_bundles":
         bundles = []

@@ -89,7 +89,7 @@ def _publish_workspace_event(workspace_id: str, event_type: str, data: Dict):
             "operation": "publish",
             "topic": f"workspace.{workspace_id}.events",
             "payload": {"event": event_type, "workspace_id": workspace_id, "data": data, "timestamp": time.time()}
-        }, actor="workspace_manager")
+        })   # as the calling actor (TOOLSHED_ACTOR); a made-up actor has no role and is always denied
     except Exception:
         pass
 
@@ -193,7 +193,9 @@ def run(req):
     user_role = workspace.get("users", {}).get(actor, {}).get("role", "viewer")
 
     if op == "open":
-        return tc.ok(**workspace)
+        view = dict(workspace)
+        view["workspace_status"] = view.pop("status", None)
+        return tc.ok(**view)
 
     if op == "save":
         if user_role not in ("owner", "editor"):
@@ -233,7 +235,7 @@ def run(req):
         workspace["updated_at"] = time.time()
         _save_workspace(workspace_id, workspace)
         _publish_workspace_event(workspace_id, "closed", {})
-        return tc.ok(workspace_id=workspace_id, status="archived")
+        return tc.ok(workspace_id=workspace_id, workspace_status="archived")
 
     if op == "add_source":
         if user_role not in ("owner", "editor"):

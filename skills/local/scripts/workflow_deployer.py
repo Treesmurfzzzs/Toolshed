@@ -329,7 +329,7 @@ def run(req):
         deployment["deployed_at"] = time.time()
         deployment["updated_at"] = time.time()
         _save(deployment_id, deployment)
-        return tc.ok(deployment_id=deployment_id, status="deployed")
+        return tc.ok(deployment_id=deployment_id, deployment_status="deployed")
 
     if op == "undeploy":
         # Clean up scheduled task if exists
@@ -344,7 +344,7 @@ def run(req):
         deployment["status"] = "undeployed"
         deployment["updated_at"] = time.time()
         _save(deployment_id, deployment)
-        return tc.ok(deployment_id=deployment_id, status="undeployed")
+        return tc.ok(deployment_id=deployment_id, deployment_status="undeployed")
 
     if op == "status":
         return tc.ok(
@@ -393,7 +393,7 @@ def run(req):
         deployment["status"] = "deployed"
         deployment["updated_at"] = time.time()
         _save(deployment_id, deployment)
-        return tc.ok(deployment_id=deployment_id, status="rolled_back", version=target_version)
+        return tc.ok(deployment_id=deployment_id, deployment_status="rolled_back", version=target_version)
 
     if op == "promote":
         target_env = req.get("target_env")
@@ -410,7 +410,7 @@ def run(req):
         new_deployment["created_at"] = time.time()
         new_deployment["updated_at"] = time.time()
         _save(new_id, new_deployment)
-        return tc.ok(deployment_id=new_id, status="promoted", environment=target_env)
+        return tc.ok(deployment_id=new_id, deployment_status="promoted", environment=target_env)
 
     return tc.err(tc.ERR_NOT_IMPLEMENTED, f"operation {op} not implemented")
 

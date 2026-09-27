@@ -216,7 +216,7 @@ def run(req):
             "step_outputs": {},
         }
         _save(pipeline_id, pipeline)
-        return tc.ok(pipeline_id=pipeline_id, status="running", started_at=pipeline["started_at"], progress=pipeline["progress"])
+        return tc.ok(pipeline_id=pipeline_id, pipeline_status="running", started_at=pipeline["started_at"], progress=pipeline["progress"])
 
     if op == "list":
         filt = req.get("filter", {})
@@ -252,7 +252,7 @@ def run(req):
             pipeline_id=pipeline["pipeline_id"],
             name=pipeline["name"],
             version=pipeline["version"],
-            status=pipeline["status"],
+            pipeline_status=pipeline["status"],
             created_at=pipeline["created_at"],
             started_at=pipeline.get("started_at"),
             completed_at=pipeline.get("completed_at"),
@@ -266,21 +266,21 @@ def run(req):
         pipeline["status"] = "cancelled"
         pipeline["completed_at"] = time.time()
         _save(pipeline_id, pipeline)
-        return tc.ok(pipeline_id=pipeline_id, status="cancelled")
+        return tc.ok(pipeline_id=pipeline_id, pipeline_status="cancelled")
 
     if op == "pause":
         if pipeline["status"] != "running":
             return tc.err(tc.ERR_CONFLICT, f"pipeline not running: {pipeline['status']}")
         pipeline["status"] = "paused"
         _save(pipeline_id, pipeline)
-        return tc.ok(pipeline_id=pipeline_id, status="paused")
+        return tc.ok(pipeline_id=pipeline_id, pipeline_status="paused")
 
     if op == "resume":
         if pipeline["status"] != "paused":
             return tc.err(tc.ERR_CONFLICT, f"pipeline not paused: {pipeline['status']}")
         pipeline["status"] = "running"
         _save(pipeline_id, pipeline)
-        return tc.ok(pipeline_id=pipeline_id, status="running")
+        return tc.ok(pipeline_id=pipeline_id, pipeline_status="running")
 
     if op == "get_log":
         steps_list = []
@@ -300,7 +300,7 @@ def run(req):
             pipeline_id=pipeline["pipeline_id"],
             name=pipeline["name"],
             version=pipeline["version"],
-            status=pipeline["status"],
+            pipeline_status=pipeline["status"],
             created_at=pipeline["created_at"],
             started_at=pipeline.get("started_at"),
             completed_at=pipeline.get("completed_at"),
@@ -342,7 +342,7 @@ def run(req):
         step["attempts"] = 0
         pipeline["status"] = "running"
         _save(pipeline_id, pipeline)
-        return tc.ok(pipeline_id=pipeline_id, step_id=step_id, status="pending")
+        return tc.ok(pipeline_id=pipeline_id, step_id=step_id, step_status="pending")
 
     return tc.err(tc.ERR_NOT_IMPLEMENTED, f"operation {op} not implemented")
 

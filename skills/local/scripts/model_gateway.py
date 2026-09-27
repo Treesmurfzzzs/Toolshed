@@ -302,8 +302,10 @@ def run(req):
         provider, model = _resolve_model("embedding", model, req.get("provider"), cfg)
         # For simplicity, only support OpenAI embeddings here
         if provider == "openai":
-            import openai
-            client = _get_provider_client(provider, cfg)
+            try:
+                client = _get_provider_client(provider, cfg)
+            except (RuntimeError, ImportError) as e:
+                return tc.err(tc.ERR_NOT_IMPLEMENTED, f"{provider} unavailable: {e} (pip install {provider}, set its API key)")
             response = client.embeddings.create(model=model, input=texts)
             return tc.ok(embeddings=[d.embedding for d in response.data], model=model, provider=provider)
         else:
@@ -347,8 +349,8 @@ def run(req):
     # Get client
     try:
         client = _get_provider_client(provider, cfg)
-    except RuntimeError as e:
-        return tc.err(tc.ERR_NOT_IMPLEMENTED, str(e))
+    except (RuntimeError, ImportError) as e:      # SDK not installed or no API key
+        return tc.err(tc.ERR_NOT_IMPLEMENTED, f"{provider} unavailable: {e} (pip install {provider}, set its API key)")
 
     # Call provider with fallbacks
     fallbacks = cfg["fallbacks"].get(task_type, []) if task_type else []
