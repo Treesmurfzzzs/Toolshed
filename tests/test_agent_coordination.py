@@ -322,20 +322,31 @@ class RealDispatch(AgentCase):
 class RuntimeRetryRule(unittest.TestCase):
     def test_writes_of_agent_skills_are_never_retried(self):
         for skill, payload in (("agent_message_bus", {"operation": "publish"}),
-                               ("agent_session_registry", {"operation": "register"}),
-                               ("agent_knowledge_share", {"operation": "put"}),
-                               ("agent_workflow_coordinator", {"operation": "start"})):
+                                ("agent_session_registry", {"operation": "register"}),
+                                ("agent_knowledge_share", {"operation": "put"}),
+                                ("agent_workflow_coordinator", {"operation": "start"})):
             with self.subTest(skill=skill):
                 self.assertFalse(rt.is_read_only(skill, payload))
         for skill, payload in (("model_gateway", {"operation": "chat"}), ("model_gateway", {"operation": "embed"}),
-                               ("source_manager", {"operation": "ingest_url"}), ("source_manager", {"operation": "chunk"}),
-                               ("studio_producer", {"operation": "generate"}), ("environment_capture", {"operation": "restore"}),
-                               ("agent_orchestrator", {"operation": "spawn_agent"}),
-                               ("workspace_manager", {"operation": "create"})):
+                                ("source_manager", {"operation": "ingest_url"}), ("source_manager", {"operation": "chunk"}),
+                                ("studio_producer", {"operation": "generate"}), ("environment_capture", {"operation": "restore"}),
+                                ("agent_orchestrator", {"operation": "spawn_agent"}),
+                                ("workspace_manager", {"operation": "create"}),
+                                ("think_tank", {"operation": "create_session"}),
+                                ("think_tank", {"operation": "propose_idea"}),
+                                ("think_tank", {"operation": "critique_idea"}),
+                                ("think_tank", {"operation": "refine_idea"}),
+                                ("think_tank", {"operation": "validate_idea"}),
+                                ("think_tank", {"operation": "deploy_idea"}),
+                                ("think_tank", {"operation": "cast_vote"})):
             with self.subTest(skill=skill, payload=payload):      # paid API calls and writes
                 self.assertFalse(rt.is_read_only(skill, payload))
         for skill, op in (("agent_message_bus", "history"), ("agent_knowledge_share", "search"),
-                          ("agent_session_registry", "list"), ("agent_workflow_coordinator", "get_log")):
+                          ("agent_session_registry", "list"), ("agent_workflow_coordinator", "get_log"),
+                          ("think_tank", "list_sessions"), ("think_tank", "list_ideas"),
+                          ("think_tank", "get_idea"), ("think_tank", "get_review"),
+                          ("think_tank", "get_deployment"), ("think_tank", "get_session"),
+                          ("think_tank", "list_reviews"), ("think_tank", "get_review")):
             with self.subTest(skill=skill, op=op):
                 self.assertTrue(rt.is_read_only(skill, {"operation": op}))
 

@@ -8,7 +8,7 @@ from unittest import mock
 import _support as s
 
 rt, tc = s.rt, s.tc
-EXPECTED_SKILLS = 45
+EXPECTED_SKILLS = 46
 
 
 class Registry(unittest.TestCase):

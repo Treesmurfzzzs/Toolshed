@@ -68,6 +68,7 @@ WHEN = {
     "agent_orchestrator": "spawn and manage specialized AI agents (researcher, coder, critic, etc.) with shared context and tool access",
     "workspace_manager": "create and manage collaborative workspaces with sources, agents, chats, and live staging areas for multi-agent teamwork",
     "studio_producer": "generate studio-quality productions (podcasts, guides, FAQs, timelines, briefings, reports, newsletters) from workspace sources using multi-agent orchestration",
+    "think_tank": "run a live multi-agent Think Tank for real-time ideation, adversarial peer review, and autonomous deployment of validated ideas through structured critique and deployment pipelines",
 }
 
 

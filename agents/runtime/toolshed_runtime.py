@@ -53,17 +53,22 @@ CATEGORY_ORDER = ["local", "remote", "hypervisor", "cluster", "safety"]
 # write, or the read operations of skills that also write (publish/put/register
 # must never be replayed). See is_read_only().
 READ_ONLY_SKILLS = {"system_profile", "remote_monitor", "vm_remote_access",
-                    "cluster_node_discovery", "cluster_health_monitor", "restricted_exec",
-                    "windows_event_log", "context_summarizer", "context_compressor", "health_check"}
+                     "cluster_node_discovery", "cluster_health_monitor", "restricted_exec",
+                     "windows_event_log", "context_summarizer", "context_compressor", "health_check"}
 # Read operations of skills that also write. Deliberately absent: restore, import, embed,
 # chunk (write or call paid APIs), and every model_gateway call except list_models.
 READ_ONLY_OPS = {"read", "list", "stat", "status", "list_vms", "host_stats", "query",
-                 "metrics", "tail_log", "watch_process", "get", "search", "history",
-                 "list_topics", "list_subscriptions", "get_log", "list_logs",
-                 "check_budget", "list_bundles", "paste", "list_namespaces", "events", "diff",
-                 "validate", "logs", "check", "doctor", "validate_config", "list_sources",
-                 "get_source", "list_models", "estimate_cost", "get_status", "list_agents",
-                 "get_agent_context", "get_staging", "get_staging_users", "list_templates", "preview"}
+                  "metrics", "tail_log", "watch_process", "get", "search", "history",
+                  "list_topics", "list_subscriptions", "get_log", "list_logs",
+                  "check_budget", "list_bundles", "paste", "list_namespaces", "events", "diff",
+                  "validate", "logs", "check", "doctor", "validate_config", "list_sources",
+                  "get_source", "list_models", "estimate_cost", "get_status", "list_agents",
+                  "get_agent_context", "get_staging", "get_staging_users", "list_templates", "preview",
+                  "list_sessions", "list_ideas", "get_idea", "get_review", "get_deployment",
+                  "get_session", "list_reviews", "get_review", "list_sessions", "list_ideas", "get_idea", "get_review", "get_deployment",
+                  "list_sessions", "list_ideas", "get_idea", "get_review", "get_deployment", "get_session", "list_reviews", "get_review",
+                  "list_sessions", "list_ideas", "get_idea", "get_review", "get_deployment",
+                  "get_session", "list_reviews", "get_review", "list_sessions", "list_ideas", "get_idea", "get_review", "get_deployment"}
 TRANSIENT_ERRORS = {tc.ERR_TIMEOUT}
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW: no console flash
 
@@ -123,6 +128,7 @@ EXAMPLES = {
     "agent_orchestrator": {"operation": "spawn_agent", "persona": "researcher", "tools": ["source_manager.search"]},
     "workspace_manager": {"operation": "create", "name": "Research Project", "source_ids": ["src-1"]},
     "studio_producer": {"operation": "generate", "template_id": "podcast", "parameters": {"topic": "AI Agents"}, "workspace_id": "ws-1"},
+    "think_tank": {"operation": "create_session", "session_name": "Frontier AI Lab", "session_topic": "Next-gen AI Systems", "required_personas": ["researcher", "coder", "critic", "security", "architect"], "min_critiques": 2, "max_iterations": 3},
 }
 
 
