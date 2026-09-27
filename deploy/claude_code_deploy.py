@@ -52,6 +52,22 @@ WHEN = {
     "agent_session_registry": "register, discover, and track active AI agent sessions and their capabilities on this machine",
     "agent_workflow_coordinator": "orchestrate multi-step workflows across AI agents with dependencies, checkpoints, and failure recovery",
     "agent_knowledge_share": "store, search, and share insights, patterns, and decisions across AI agent sessions",
+    "context_summarizer": "summarize long conversations, logs, or text to manage context bloat",
+    "context_compressor": "compress context by deduplication and pattern encoding to reduce token usage",
+    "token_budget_manager": "track and enforce token budgets across agent sessions with alerts",
+    "remote_context_sync": "synchronize agent context, knowledge, and workflows across machines via SSH",
+    "file_watcher": "watch files and directories for changes and emit events for reactive workflows",
+    "clipboard_manager": "cross-agent clipboard for sharing text, code, paths, and structured data",
+    "environment_capture": "capture and restore complete environment state for reproducibility",
+    "workflow_template_manager": "create, manage, and instantiate reusable parameterized workflow templates",
+    "pipeline_executor": "execute complex pipelines with parallel steps, conditionals, loops, and transforms",
+    "workflow_deployer": "package workflows as executables, scheduled tasks, or scripts for deployment",
+    "health_check": "system health and dependency verification for Toolshed runtime and config",
+    "source_manager": "ingest, chunk, embed, index, and search knowledge sources (files, URLs, YouTube, GitHub) for AI grounding",
+    "model_gateway": "unified LLM gateway for multiple providers (OpenAI, Anthropic, Google, Ollama, etc.) with routing, streaming, and cost tracking",
+    "agent_orchestrator": "spawn and manage specialized AI agents (researcher, coder, critic, etc.) with shared context and tool access",
+    "workspace_manager": "create and manage collaborative workspaces with sources, agents, chats, and live staging areas for multi-agent teamwork",
+    "studio_producer": "generate studio-quality productions (podcasts, guides, FAQs, timelines, briefings, reports, newsletters) from workspace sources using multi-agent orchestration",
 }
 
 

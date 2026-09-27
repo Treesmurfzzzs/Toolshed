@@ -1,0 +1,91 @@
+# Toolshed Notebook configuration
+source_manager:
+  chunk_strategy: "semantic"
+  chunk_size: 512
+  chunk_overlap: 50
+  embedder: "local"
+  vector_store: "faiss"
+  max_sources: 100
+  max_chunks_per_source: 1000
+
+model_gateway:
+  default_provider: "openai"
+  providers:
+    openai:
+      api_key_env: "OPENAI_API_KEY"
+      base_url: "https://api.openai.com/v1"
+      models:
+        gpt-4o: {context_window: 128000, pricing: {input: 5.0, output: 15.0}}
+        gpt-4o-mini: {context_window: 128000, pricing: {input: 0.15, output: 0.6}}
+        o1-preview: {context_window: 128000, pricing: {input: 15.0, output: 60.0}}
+        text-embedding-3-small: {context_window: 8191, pricing: {input: 0.02}}
+        text-embedding-3-large: {context_window: 8191, pricing: {input: 0.13}}
+    anthropic:
+      api_key_env: "ANTHROPIC_API_KEY"
+      base_url: "https://api.anthropic.com/v1"
+      models:
+        claude-3-5-sonnet-20241022: {context_window: 200000, pricing: {input: 3.0, output: 15.0}}
+        claude-3-opus-20240229: {context_window: 200000, pricing: {input: 15.0, output: 75.0}}
+        claude-3-haiku-20240307: {context_window: 200000, pricing: {input: 0.25, output: 1.25}}
+    google:
+      api_key_env: "GOOGLE_API_KEY"
+      base_url: "https://generativelanguage.googleapis.com/v1beta"
+      models:
+        gemini-1.5-pro: {context_window: 2000000, pricing: {input: 3.5, output: 10.5}}
+        gemini-1.5-flash: {context_window: 1000000, pricing: {input: 0.075, output: 0.3}}
+    cohere:
+      api_key_env: "COHERE_API_KEY"
+      base_url: "https://api.cohere.ai/v1"
+      models:
+        command-r-plus: {context_window: 128000, pricing: {input: 3.0, output: 15.0}}
+        command-r: {context_window: 128000, pricing: {input: 0.5, output: 1.5}}
+        embed-english-v3.0: {context_window: 512, pricing: {input: 0.1}}
+    ollama:
+      base_url: "http://localhost:11434"
+      models:
+        llama3.1: {context_window: 128000}
+        codellama: {context_window: 16000}
+        mistral: {context_window: 32000}
+    llamacpp:
+      base_url: "http://localhost:8080"
+      models: {}
+  routing:
+    reasoning: "o1-preview"
+    coding: "claude-3-5-sonnet-20241022"
+    creative: "gpt-4o"
+    fast: "gpt-4o-mini"
+    local: "ollama/llama3.1"
+    embedding: "text-embedding-3-small"
+  cost_tracking: {enabled: true}
+  fallbacks:
+    reasoning: ["claude-3-5-sonnet-20241022", "gpt-4o"]
+    coding: ["gpt-4o", "claude-3-5-sonnet-20241022"]
+    creative: ["claude-3-5-sonnet-20241022", "gpt-4o"]
+    fast: ["claude-3-haiku-20240307", "gpt-4o-mini"]
+
+agent_orchestrator:
+  max_concurrent_agents: 5
+  context_window: 128000
+  compression_threshold: 0.8
+  default_personas:
+    researcher:
+      system_prompt: "You are a thorough researcher who provides accurate, well-cited answers based on the provided sources."
+      tools: ["source_manager.search", "model_gateway.chat"]
+    coder:
+      system_prompt: "You are an expert programmer who writes clean, efficient, well-documented code."
+      tools: ["terminal_exec", "filesystem_ops", "model_gateway.chat"]
+    critic:
+      system_prompt: "You are a critical reviewer who identifies issues, security concerns, and quality problems."
+      tools: ["source_manager.search", "model_gateway.chat"]
+    synthesizer:
+      system_prompt: "You synthesize information from multiple sources into clear, structured outputs."
+      tools: ["source_manager.search", "model_gateway.chat"]
+
+workspace_manager:
+  auto_save_interval: 30
+  staging_crdt: "yjs"
+  max_staging_size: 10485760
+
+studio_producer:
+  tts_provider: "openai"
+  templates_dir: "studio_templates"

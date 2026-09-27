@@ -53,11 +53,21 @@ CATEGORY_ORDER = ["local", "remote", "hypervisor", "cluster", "safety"]
 # write, or the read operations of skills that also write (publish/put/register
 # must never be replayed). See is_read_only().
 READ_ONLY_SKILLS = {"system_profile", "remote_monitor", "vm_remote_access",
-                    "cluster_node_discovery", "cluster_health_monitor", "restricted_exec",
-                    "windows_event_log"}
+                     "cluster_node_discovery", "cluster_health_monitor", "restricted_exec",
+                     "windows_event_log", "context_summarizer", "context_compressor",
+                     "health_check", "source_manager", "model_gateway", "agent_orchestrator",
+                     "workspace_manager", "studio_producer"}
 READ_ONLY_OPS = {"read", "list", "stat", "status", "list_vms", "host_stats", "query",
-                 "metrics", "tail_log", "watch_process", "get", "search", "history",
-                 "list_topics", "list_subscriptions", "get_log", "list_logs"}
+                  "metrics", "tail_log", "watch_process", "get", "search", "history",
+                  "list_topics", "list_subscriptions", "get_log", "list_logs",
+                  "summarize", "summarize_file", "summarize_messages", "analyze",
+                  "decompress", "check_budget", "status", "list_bundles", "list",
+                  "paste", "history", "search", "list_namespaces", "events",
+                  "restore", "diff", "export", "get", "list", "validate", "export",
+                  "get_log", "list", "status", "list", "logs", "check", "doctor", "validate_config",
+                  "search", "list_sources", "get_source", "chunk", "list_models", "embed", "estimate_cost",
+                  "get_status", "list_agents", "get_agent_context", "open", "get_staging", "get_staging_users",
+                  "list_templates", "preview", "export"}
 TRANSIENT_ERRORS = {tc.ERR_TIMEOUT}
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW: no console flash
 
@@ -93,14 +103,30 @@ EXAMPLES = {
     "app_packager": {"entry": "C:/path/to/your_app/main.py", "name": "MyApp", "version": "0.1.0",
                      "extra_files": ["README.md"]},
     "windows_service_manager": {"operation": "status", "name": "Spooler"},
-    "windows_event_log": {"operation": "query", "log": "System", "level": ["error", "warning"], "since_hours": 24,
+"windows_event_log": {"operation": "query", "log": "System", "level": ["error", "warning"], "since_hours": 24,
                           "max_events": 20},
     "scheduled_task_manager": {"operation": "create", "name": "daily-profile", "skill": "system_profile",
-                               "payload": {"fields": ["cpu", "mem", "disk"]}, "trigger": {"type": "daily", "at": "09:00"}},
+                                "payload": {"fields": ["cpu", "mem", "disk"]}, "trigger": {"type": "daily", "at": "09:00"}},
     "agent_message_bus": {"operation": "publish", "topic": "agent.coordination", "payload": {"action": "sync", "data": {}}},
     "agent_session_registry": {"operation": "register", "agent_id": "claude-code-1", "agent_type": "claude_code", "capabilities": ["terminal_exec", "filesystem_ops"]},
     "agent_workflow_coordinator": {"operation": "create", "workflow_id": "demo-flow", "definition": {"name": "Demo", "steps": [{"id": "step1", "name": "Analyze", "skill": "system_profile", "payload": {"fields": ["cpu"]}}]}},
     "agent_knowledge_share": {"operation": "put", "namespace": "project.toolshed", "key": "pattern-1", "value": {"content": "Use session_dispatch for long-running tasks", "tags": ["pattern", "best-practice"]}},
+    "context_summarizer": {"operation": "summarize", "content": "Long conversation text...", "max_length": 500, "focus": "all", "style": "bullet"},
+    "context_compressor": {"operation": "compress", "content": "Repeated content...", "method": "hybrid", "compression_level": 2},
+    "token_budget_manager": {"operation": "set_budget", "session_id": "session-1", "budget_tokens": 100000, "warning_threshold": 0.8},
+    "remote_context_sync": {"operation": "push", "machine": "<machine>", "bundle_name": "sync-1", "include": ["all"]},
+    "file_watcher": {"operation": "watch", "path": "<sandbox>/src", "recursive": True, "events": ["modify", "create"], "debounce_ms": 500},
+    "clipboard_manager": {"operation": "copy", "namespace": "project:toolshed", "key": "snippet-1", "content": "print('hello')", "content_type": "code"},
+    "environment_capture": {"operation": "capture", "name": "dev-env", "include": ["env", "cwd", "tools", "processes"]},
+    "workflow_template_manager": {"operation": "create", "template_id": "refactor-template", "definition": {"name": "Refactor", "parameters": [{"name": "module", "type": "string"}], "workflow": {"name": "Refactor {{module}}", "steps": [{"id": "analyze", "name": "Analyze", "skill": "system_profile", "payload": {"fields": ["cpu"]}}]}}},
+    "pipeline_executor": {"operation": "run", "pipeline_id": "data-pipeline", "definition": {"name": "Data Pipeline", "steps": [{"id": "extract", "name": "Extract", "type": "skill", "skill": "system_profile"}, {"id": "transform", "name": "Transform", "type": "transform", "transform": "input", "depends_on": ["extract"]}]}},
+    "workflow_deployer": {"operation": "package", "deployment_id": "deploy-1", "source": {"type": "template", "template_id": "refactor-template"}, "target": {"type": "executable", "name": "refactor-tool", "version": "1.0.0"}},
+    "health_check": {"operation": "check"},
+    "source_manager": {"operation": "ingest_file", "path": "<sandbox>/README.md"},
+    "model_gateway": {"operation": "list_models"},
+    "agent_orchestrator": {"operation": "spawn_agent", "persona": "researcher", "tools": ["source_manager.search"]},
+    "workspace_manager": {"operation": "create", "name": "Research Project", "source_ids": ["src-1"]},
+    "studio_producer": {"operation": "generate", "template_id": "podcast", "parameters": {"topic": "AI Agents"}, "workspace_id": "ws-1"},
 }
 
 

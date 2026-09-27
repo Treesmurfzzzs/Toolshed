@@ -26,9 +26,24 @@ roles:
       - agent_session_registry
       - agent_workflow_coordinator
       - agent_knowledge_share
+      - context_summarizer
+      - context_compressor
+      - token_budget_manager
+      - file_watcher
+      - clipboard_manager
+      - environment_capture
+      - workflow_template_manager
+      - pipeline_executor
+      - workflow_deployer
       - windows_service_manager
       - windows_event_log
       - scheduled_task_manager
+      - health_check
+      - source_manager
+      - model_gateway
+      - agent_orchestrator
+      - workspace_manager
+      - studio_producer
     allowed_targets: []
 
   # Remote, VM and cluster control. allowed_targets lists the machines /
@@ -47,4 +62,5 @@ roles:
       - cluster_job_dispatch
       - cluster_health_monitor
       - cluster_sync
+      - remote_context_sync
     allowed_targets: [wsl-ubuntu, wsl-kvm, wsl-k3s]
