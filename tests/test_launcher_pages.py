@@ -124,6 +124,73 @@ class Pages(unittest.TestCase):
         self.app._poll()
         self.assertEqual(seen, [{"n": 1}])
 
+    # ---- skill library + Run tab (launcher/skill_form.py)
+    def widgets(self, root, cls, text=None):
+        found, todo = [], [root]
+        while todo:
+            w = todo.pop()
+            todo.extend(w.winfo_children())
+            if w.winfo_class() == cls and (text is None or str(w.cget("text")) == text):
+                found.append(w)
+        return found
+
+    def test_field_kinds(self):
+        import skill_form
+        self.assertEqual(skill_form.field_kind("enum: start|stop|status, required"), ("enum", ["start", "stop", "status"]))
+        self.assertEqual(skill_form.field_kind("bool, optional")[0], "bool")
+        self.assertEqual(skill_form.field_kind("int, optional, default 300")[0], "number")
+        self.assertEqual(skill_form.field_kind("list, optional")[0], "json")
+        self.assertEqual(skill_form.field_kind("map, required for create")[0], "json")
+        self.assertEqual(skill_form.field_kind("string, required")[0], "text")
+        self.assertEqual(skill_form.field_kind("string or list, optional")[0], "json")
+        self.assertEqual(skill_form.field_kind("int or list of up to 20, optional")[0], "json")
+
+    def test_form_round_trip_keeps_unknown_fields(self):
+        import skill_form
+        form = skill_form.PayloadForm(self.app.main, self.app, self.app.skills["windows_event_log"])
+        form.load({"operation": "query", "level": ["error"], "max_events": 20, "extra": "kept"})
+        self.assertEqual(form.fields["level"][1].get(), '["error"]')
+        form.fields["max_events"][1].set("40")
+        form.fields["log"][1].set("Application")
+        out = form.dump({"operation": "query", "level": ["error"], "max_events": 20, "extra": "kept"})
+        self.assertEqual(out, {"operation": "query", "level": ["error"], "max_events": 40, "log": "Application",
+                               "extra": "kept"})
+        form.fields["max_events"][1].set("lots")
+        with self.assertRaises(ValueError):
+            form.dump({})
+        form.fields["max_events"][1].set("")
+        self.assertNotIn("max_events", form.dump({"max_events": 5}))     # cleared field is removed
+
+    def test_sidebar_groups_and_search(self):
+        nav = self.app.nav
+        self.assertEqual(nav.parent("group:Windows"), "cat:local")
+        self.assertEqual(nav.parent("skill:windows_event_log"), "group:Windows")
+        self.assertEqual(nav.parent("skill:remote_shell"), "cat:remote")
+        self.app.skill_query.set("event log")
+        self.assertEqual(nav.get_children("skills"), ("skill:windows_event_log",))
+        self.app.skill_query.set("zzz-nothing")
+        self.assertEqual(nav.get_children("skills"), ("skills:none",))
+        self.app.skill_query.set("")
+        self.assertIn("cat:local", nav.get_children("skills"))
+
+    def test_every_skill_page_renders_its_form(self):
+        for name in self.app.skills:
+            with self.subTest(skill=name):
+                self.app.goto(f"skill:{name}")
+                self.app.update()
+                self.assertTrue(self.widgets(self.app.main, "TButton", "Run"))
+
+    def test_run_from_the_form_view(self):
+        self.app.goto("skill:system_profile")
+        self.app.update()
+        fields = [w for w in self.widgets(self.app.main, "TEntry")]
+        self.assertTrue(fields)                                          # the Form view is showing
+        self.widgets(self.app.main, "TButton", "Run")[0].invoke()
+        self.app.update()
+        skill, payload = self.calls[-1]
+        self.assertEqual((skill, payload), ("system_profile", {"fields": ["cpu", "mem", "disk", "uptime"]}))
+        self.assertTrue(self.widgets(self.app.main, "TButton", "Schedule this…"))
+
     def test_live_agents_page_reads_the_stores(self):
         shutil.rmtree(s.ROOT / "state" / "stores", ignore_errors=True)
         reg, wf = s.script("agent_session_registry"), s.script("agent_workflow_coordinator")

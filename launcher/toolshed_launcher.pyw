@@ -31,6 +31,8 @@ import claude_code_deploy as deploy  # noqa: E402
 import claude_code_hooks as hooks  # noqa: E402
 import toolshed_runtime as rt  # noqa: E402
 import pages as launcher_pages  # noqa: E402  (launcher/pages/*.py)
+import skill_form  # noqa: E402  (launcher/skill_form.py)
+from pages import windows_admin as windows_pages  # noqa: E402
 
 IS_WIN = os.name == "nt"
 NO_WINDOW = rt.NO_WINDOW
@@ -179,18 +181,21 @@ class Launcher(tk.Tk):
         tk.Label(brand, text=f"signed in as {self.actor}", bg=C["side"], fg=C["side_head"],
                  font=(UI, 9)).pack(anchor="w")
 
+        search = tk.Frame(side, bg=C["side"])
+        search.pack(fill="x", padx=12, pady=(0, 6))
+        self.skill_query = tk.StringVar()
+        entry = tk.Entry(search, textvariable=self.skill_query, bg=C["side_sel"], fg="#ffffff", relief="flat",
+                         insertbackground="#ffffff", font=(UI, 10))
+        entry.pack(fill="x", ipady=4)
+        tk.Label(search, text="search skills", bg=C["side"], fg=C["side_head"], font=(UI, 8)).pack(anchor="w")
         self.nav = ttk.Treeview(side, style="Side.Treeview", show="tree", selectmode="browse")
         self.nav.pack(fill="both", expand=True, padx=6, pady=(4, 12))
         for iid, label in (("home", "Home"), ("tutorial", "Setup tutorial"),
                            ("environment", "Environment"), ("audit", "Audit log")):
             self.nav.insert("", "end", iid=iid, text="  " + label)
         self.nav.insert("", "end", iid="skills", text="  Skill library", open=True)
-        for cat in rt.CATEGORY_ORDER:
-            names = [n for n, s in self.skills.items() if s["category"] == cat]
-            if names:
-                self.nav.insert("skills", "end", iid=f"cat:{cat}", text=CATEGORY_LABELS.get(cat, cat), open=False)
-                for n in names:
-                    self.nav.insert(f"cat:{cat}", "end", iid=f"skill:{n}", text=n)
+        self._fill_skill_nav()
+        self.skill_query.trace_add("write", lambda *_: self._fill_skill_nav(self.skill_query.get()))
         self.nav.insert("", "end", iid="agents", text="  Agents", open=False)
         for a in rt.AGENTS:
             self.nav.insert("agents", "end", iid=f"agent:{a}", text=a)
@@ -212,6 +217,35 @@ class Launcher(tk.Tk):
 
         self.main = tk.Frame(self, bg=C["bg"])
         self.main.pack(side="left", fill="both", expand=True)
+
+    def _fill_skill_nav(self, query=""):
+        """Skill library in the sidebar: categories (local split into groups), or a flat match list."""
+        self.nav.delete(*self.nav.get_children("skills"))
+        if query.strip():
+            hits = [n for n, s in self.skills.items() if skill_form.matches(s, query)]
+            for n in hits:
+                self.nav.insert("skills", "end", iid=f"skill:{n}", text=n)
+            if not hits:
+                self.nav.insert("skills", "end", iid="skills:none", text="(no matching skills)")
+            self.nav.item("skills", open=True)
+            return
+        for cat in rt.CATEGORY_ORDER:
+            names = [n for n, s in self.skills.items() if s["category"] == cat]
+            if not names:
+                continue
+            self.nav.insert("skills", "end", iid=f"cat:{cat}", text=CATEGORY_LABELS.get(cat, cat), open=False)
+            if cat != "local":
+                for n in names:
+                    self.nav.insert(f"cat:{cat}", "end", iid=f"skill:{n}", text=n)
+                continue
+            groups = {}
+            for n in names:
+                groups.setdefault(skill_form.local_group(n), []).append(n)
+            for group in list(skill_form.LOCAL_GROUPS) + ["Other"]:
+                if group in groups:
+                    self.nav.insert("cat:local", "end", iid=f"group:{group}", text=group, open=False)
+                    for n in groups[group]:
+                        self.nav.insert(f"group:{group}", "end", iid=f"skill:{n}", text=n)
 
     def goto(self, iid):
         parent = self.nav.parent(iid)
@@ -243,6 +277,11 @@ class Launcher(tk.Tk):
         elif iid.startswith("cat:"):
             self.nav.item(iid, open=True)
             self.page_category(iid[4:])
+        elif iid.startswith("group:"):
+            self.nav.item(iid, open=True)
+            group = iid[6:]
+            self.page_category("local", names=[n for n in self.skills if self.skills[n]["category"] == "local"
+                                               and skill_form.local_group(n) == group], title=group)
         elif iid.startswith("skill:"):
             self.page_skill(iid[6:])
         elif iid == "agents":
@@ -378,12 +417,14 @@ class Launcher(tk.Tk):
                     ttk.Button(colf, text=name + mark, style="Link.TButton",
                                command=lambda n=name: self.goto(f"skill:{n}")).pack(anchor="w")
 
-    def page_category(self, cat):
-        self.header(CATEGORY_LABELS.get(cat, cat), "Pick a skill to read its spec, run it, or deploy it to Claude Code.")
+    def page_category(self, cat, names=None, title=None):
+        self.header(title or CATEGORY_LABELS.get(cat, cat),
+                    "Pick a skill to read its spec, run it, or deploy it to Claude Code.")
+        body = self.scroll_area()
         for name, s in self.skills.items():
-            if s["category"] != cat:
+            if s["category"] != cat or (names is not None and name not in names):
                 continue
-            c = self.card(self.main)
+            c = self.card(body)
             top = tk.Frame(c, bg=C["card"])
             top.pack(fill="x", padx=16, pady=(10, 0))
             ttk.Button(top, text=name, style="Link.TButton",
@@ -412,6 +453,7 @@ class Launcher(tk.Tk):
         nb = ttk.Notebook(self.main)
         nb.pack(fill="both", expand=True, padx=28, pady=(4, 24))
         nb.add(self._tab_run(nb, s), text="Run")
+        nb.add(self._runs_tab, text="Recent runs")
         nb.add(self._tab_spec(nb, s), text="Spec")
         nb.add(self._tab_deploy(nb, s), text="Deploy to Claude Code")
 
@@ -419,16 +461,44 @@ class Launcher(tk.Tk):
         tab = tk.Frame(nb, bg=C["card"])
         top = tk.Frame(tab, bg=C["card"])
         top.pack(fill="x", padx=14, pady=(12, 4))
-        tk.Label(top, text="Payload (JSON)", bg=C["card"], font=(UI, 10, "bold")).pack(side="left")
-        optional = [p for p, _, req in rt.contract_params(s) if not req]
-        if optional:
-            tk.Label(top, text="   optional fields: " + ", ".join(optional), bg=C["card"], fg=C["muted"],
-                     font=(UI, 9)).pack(side="left")
-        editor_wrap, editor = self.text_box(tab, json.dumps(rt.example_payload(s), indent=2), height=8,
+        tk.Label(top, text="Payload", bg=C["card"], font=(UI, 10, "bold")).pack(side="left")
+        tk.Label(top, text="   fields marked * are required", bg=C["card"], fg=C["muted"],
+                 font=(UI, 9)).pack(side="left")
+
+        # Form and JSON views of one payload. The JSON editor is the source of truth: leaving the
+        # Form view writes into it, entering the Form view reads from it.
+        views = ttk.Notebook(tab)
+        views.pack(fill="x", padx=14)
+        form_tab = tk.Frame(views, bg=C["card"])
+        json_tab = tk.Frame(views, bg=C["card"])
+        form = skill_form.PayloadForm(form_tab, self, s)
+        form.frame.pack(fill="x", padx=6, pady=6)
+        editor_wrap, editor = self.text_box(json_tab, json.dumps(rt.example_payload(s), indent=2), height=8,
                                             readonly=False)
-        editor_wrap.pack(fill="x", padx=14)
-        ttk.Button(top, text="Reset example", command=lambda: self.set_text(
-            editor, json.dumps(rt.example_payload(s), indent=2), readonly=False)).pack(side="right")
+        editor_wrap.pack(fill="x")
+        views.add(form_tab, text="Form")
+        views.add(json_tab, text="JSON")
+
+        def editor_payload():
+            data = json.loads(editor.get("1.0", "end").strip() or "{}")
+            if not isinstance(data, dict):
+                raise ValueError("payload must be a JSON object")
+            return data
+
+        def sync(_event=None):
+            try:
+                if views.index("current") == 0:            # entered Form: load it from the JSON
+                    form.load(editor_payload())
+                else:                                      # entered JSON: write the form into it
+                    self.set_text(editor, json.dumps(form.dump(editor_payload()), indent=2), readonly=False)
+            except ValueError as e:
+                status.configure(text=f"Payload problem: {e}", fg=C["bad"])
+        views.bind("<<NotebookTabChanged>>", sync)
+
+        def reset():
+            self.set_text(editor, json.dumps(rt.example_payload(s), indent=2), readonly=False)
+            form.load(rt.example_payload(s))
+        ttk.Button(top, text="Reset example", command=reset).pack(side="right")
 
         controls = tk.Frame(tab, bg=C["card"])
         controls.pack(fill="x", padx=14, pady=8)
@@ -443,6 +513,12 @@ class Launcher(tk.Tk):
         run_btn.pack(side="left", padx=4)
         term_btn = ttk.Button(controls, text="Run in terminal")
         term_btn.pack(side="left", padx=4)
+        if s["name"] != "scheduled_task_manager":
+            def schedule():
+                payload = payload_or_none()
+                if payload is not None:
+                    windows_pages.schedule_dialog(self, skill=s["name"], payload=payload)
+            ttk.Button(controls, text="Schedule this…", command=schedule).pack(side="left", padx=4)
         fix_btn = ttk.Button(controls, text="Open permissions.yaml",
                              command=lambda: open_path(ROOT / "config" / "permissions.yaml"))
         status = tk.Label(tab, text="Ready.", bg=C["card"], fg=C["muted"], anchor="w", justify="left",
@@ -450,20 +526,47 @@ class Launcher(tk.Tk):
         status.pack(fill="x", padx=14)
         out_wrap, out = self.text_box(tab, "", height=12)
         out_wrap.pack(fill="both", expand=True, padx=14, pady=(6, 14))
+        runs_tab = tk.Frame(nb, bg=C["card"])       # shown as the "Recent runs" tab by page_skill
+        self._runs_tab = runs_tab
+        tk.Label(runs_tab, text="Latest runs of this skill from the audit log, newest first.", bg=C["card"],
+                 fg=C["muted"]).pack(anchor="w", padx=14, pady=(12, 4))
+        runs = ttk.Treeview(runs_tab, style="Data.Treeview", columns=("actor", "outcome", "attempts"),
+                            show="tree headings", height=12)
+        runs.heading("#0", text="Time")
+        runs.column("#0", width=160, stretch=False)
+        for col, width in (("actor", 120), ("outcome", 260), ("attempts", 70)):
+            runs.heading(col, text=col.capitalize())
+            runs.column(col, width=width)
+        runs.tag_configure("bad", foreground=C["bad"])
+        runs.pack(fill="both", expand=True, padx=14, pady=(2, 14))
+
+        def refresh_runs():
+            runs.delete(*runs.get_children())
+            for e in skill_form.recent_runs(s["name"]):
+                ts = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(e.get("timestamp", 0)))
+                runs.insert("", "end", text=ts, values=(e.get("actor", ""), e.get("outcome", ""),
+                                                        e.get("attempts", "")),
+                            tags=() if e.get("outcome") == "ok" else ("bad",))
+        refresh_runs()
+        form.load(rt.example_payload(s))
 
         def payload_or_none():
             try:
-                data = json.loads(editor.get("1.0", "end").strip() or "{}")
-                if not isinstance(data, dict):
-                    raise ValueError("payload must be a JSON object")
+                data = editor_payload()
+                if views.index("current") == 0:                # the Form view is what the user sees
+                    data = form.dump(data)
+                    self.set_text(editor, json.dumps(data, indent=2), readonly=False)
                 return data
             except ValueError as e:
-                status.configure(text=f"Payload isn't valid JSON: {e}", fg=C["bad"])
+                status.configure(text=f"Payload problem: {e}", fg=C["bad"])
                 return None
 
         def show(res):
+            if not run_btn.winfo_exists():                     # page left before the result arrived
+                return
             run_btn.state(["!disabled"])
             term_btn.state(["!disabled"])
+            refresh_runs()
             self.set_text(out, json.dumps(res, indent=2))
             meta = res.get("_meta", {})
             fix_btn.pack_forget()
