@@ -37,10 +37,14 @@ roles:
       - windows_event_log
       - scheduled_task_manager
       - health_check
-      - think_tank
-    # Held until opencode's fixes land (Tree, 2026-09-27): pipeline_executor, workflow_deployer,
-    # model_gateway, source_manager, agent_orchestrator, workspace_manager, studio_producer,
-    # remote_context_sync (infra-operator). See shared_store toolshed/review_notebook_skills.
+      - source_manager
+      - workspace_manager
+      - agent_orchestrator
+      - studio_producer
+      - workflow_deployer
+    # Held (Tree, 2026-09-27): pipeline_executor - never executes its steps yet;
+    # model_gateway - sends sources to external LLM providers and costs money, Tree's call;
+    # think_tank - until it is finished and reviewed.
     allowed_targets: []
 
   # Remote, VM and cluster control. allowed_targets lists the machines /
@@ -59,4 +63,5 @@ roles:
       - cluster_job_dispatch
       - cluster_health_monitor
       - cluster_sync
+      - remote_context_sync
     allowed_targets: [wsl-ubuntu, wsl-kvm, wsl-k3s]
