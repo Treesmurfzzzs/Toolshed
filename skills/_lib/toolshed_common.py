@@ -20,6 +20,11 @@ ERR_INVALID_INPUT = "ERR_INVALID_INPUT"
 ERR_PERMISSION_DENIED = "ERR_PERMISSION_DENIED"
 ERR_TIMEOUT = "ERR_TIMEOUT"
 ERR_NOT_IMPLEMENTED = "ERR_NOT_IMPLEMENTED"
+# The contract has exactly the four codes above. Finer-grained names some skills use
+# are aliases, so a "not found" or "conflict" still reaches callers as ERR_INVALID_INPUT
+# (with the detail in the message) instead of crashing the skill with AttributeError.
+ERR_NOT_FOUND = ERR_CONFLICT = ERR_QUOTA_EXCEEDED = ERR_PRECONDITION_FAILED = ERR_INVALID_INPUT
+ERR_INTERNAL = "ERR_INTERNAL"   # what the runtime reports for a crashed skill
 
 
 def toolshed_root():

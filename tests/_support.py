@@ -25,7 +25,7 @@ OUTSIDE = TMP / "outside"
 ACTOR = "Tester"          # member of local-operator in the baseline permissions
 INFRA_ACTOR = "ops"       # member of infra-operator, restricted to target box-a
 
-for name in ("agents", "config", "deploy", "hooks", "plugins", "skills"):
+for name in ("agents", "config", "deploy", "hooks", "launcher", "plugins", "skills"):
     shutil.copytree(REPO / name, ROOT / name, ignore=shutil.ignore_patterns("__pycache__"))
 shutil.copy2(REPO / "toolshed.py", ROOT / "toolshed.py")
 SANDBOX.mkdir()
