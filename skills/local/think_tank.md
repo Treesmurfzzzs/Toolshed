@@ -6,10 +6,10 @@ protocol_version: 1.0
 ---
 
 ## Purpose
-Persistent multi-agent "Think Tank" for real-time collaborative ideation, adversarial scrutiny, and autonomous deployment. Agents join live sessions to propose, scrutinize, refine, and validate ideas through adversarial peer review, then automatically trigger deployment pipelines for validated concepts.
+Persistent multi-agent "Think Tank" for real-time collaborative ideation, adversarial scrutiny, and autonomous deployment. Agents join live sessions to propose, scrutinize, refine, and validate ideas through structured peer review, with optional human approval gate before deployment.
 
 ## Input Contract
-- operation (enum: create_session|join_session|leave_session|propose_idea|critique_idea|refine_idea|validate_idea|deploy_idea|get_session|list_sessions|get_idea|list_ideas|get_review|start_review|cast_vote|get_deployment, required)
+- operation (enum: create_session|join_session|leave_session|propose_idea|critique_idea|refine_idea|validate_idea|deploy_idea|get_session|list_sessions|get_idea|list_ideas|get_review|start_review|cast_vote|get_deployment|set_human_approval|get_deployment_status, required)
 - session_id (string, optional) - auto-generated for create_session
 - session_name (string, required for create_session)
 - session_topic (string, optional) - focus area
@@ -17,7 +17,7 @@ Persistent multi-agent "Think Tank" for real-time collaborative ideation, advers
 - idea_id (string, optional) - auto-generated for propose_idea
 - idea_title (string, required for propose_idea)
 - idea_description (string, required for propose_idea)
-- idea_category (string, optional) - research|product|infrastructure|tool|process|other
+- idea_category (string, optional) - research|product|infrastructure|tool|process|security|crypto|auth|other
 - supporting_sources (array[string], optional) - source_ids from source_manager
 - required_personas (array[string], optional) - researcher|coder|critic|synthesizer|planner|security|devops|architect
 - min_critiques (integer, optional, default 2) - minimum critiques before validation
@@ -33,6 +33,7 @@ Persistent multi-agent "Think Tank" for real-time collaborative ideation, advers
 - vote (enum: approve|reject|abstain, optional) - for cast_vote
 - deploy_target (string, optional) - workspace_id or deployment target
 - deploy_config (object, optional) - deployment parameters
+- require_human_approval (boolean, optional, default true) - human approval gate
 
 ## Output Contract
 - session_id, session_name, status, participants, created_at (create_session)
@@ -70,6 +71,7 @@ Persistent multi-agent "Think Tank" for real-time collaborative ideation, advers
 - Writes: state/stores/think_tank/sessions/{session_id}.json
 - Writes: state/stores/think_tank/ideas/{idea_id}.json
 - Writes: state/stores/think_tank/reviews/{review_id}.json
+- Writes: state/stores/think_tank/deployments/{deployment_id}.json
 - Publishes session events to agent_message_bus topic "think_tank.{session_id}.events"
 - Publishes idea events to agent_message_bus topic "think_tank.{session_id}.ideas"
 - Spawns agents via agent_orchestrator for required personas
@@ -101,7 +103,8 @@ Persistent multi-agent "Think Tank" for real-time collaborative ideation, advers
 3. **Critique**: Each reviewer submits structured critiques (type, severity, content)
 4. **Refine**: Proposer addresses critiques; iteration counter increments
 5. **Validate**: Voting by participants; min_critiques and approval threshold required
-5. **Deploy**: On approval, studio_producer generates deployment package; workflow_deployer executes
+6. **Human Approval** (default on): Session owner must explicitly approve before deployment
+7. **Deploy**: On approval, studio_producer generates deployment package; workflow_deployer executes
 
 ## Scrutiny Mechanisms
 - **Red Team**: Auto-spawned for security, crypto, auth, infra ideas
@@ -112,13 +115,13 @@ Persistent multi-agent "Think Tank" for real-time collaborative ideation, advers
 - **Quorum**: Minimum participant votes required for validation
 
 ## Deployment Pipeline
-Validated idea → studio_producer generates deployable artifact (code, config, docs, tests) → workflow_deployer creates pipeline → pipeline executes with monitoring → deployment recorded in think_tank → feedback loop to agent_knowledge_share
+Validated idea → human approval (if enabled) → studio_producer generates deployable artifact (code, config, docs, tests) → workflow_deployer creates pipeline → pipeline executes with monitoring → deployment recorded in think_tank → feedback loop to agent_knowledge_share
 ---
 
 ## Example Workflow
 ```json
 // 1. Create Think Tank session
-{"operation": "create_session", "session_name": "AI Code Review Tool", "session_topic": "Developer Tools", "max_participants": 5, "required_personas": ["coder", "critic", "security", "architect"], "min_critiques": 2}
+{"operation": "create_session", "session_name": "AI Code Review Tool", "session_topic": "Developer Tools", "max_participants": 5, "required_personas": ["researcher", "coder", "critic", "security", "architect"], "min_critiques": 2}
 
 // 2. Propose idea
 {"operation": "propose_idea", "session_id": "tt-abc123", "idea_title": "AI-Powered Code Review Bot", "idea_description": "Automated PR reviewer using LLM...", "idea_category": "tool", "supporting_sources": ["src-1", "src-2"]}
@@ -129,11 +132,14 @@ Validated idea → studio_producer generates deployable artifact (code, config, 
 // 5. Critiques submitted
 {"operation": "critique_idea", "session_id": "tt-abc123", "idea_id": "idea-1", "critique_type": "security", "critique_content": "LLM could be prompt-injected via malicious PR...", "severity": "major"}
 
-// 6. Refinement cycles (max 3)
+// 4. Refinement cycles (max 3)
 {"operation": "refine_idea", "session_id": "tt-abc123", "idea_id": "idea-1", "refinement_summary": "Added prompt injection detection...", "changes_made": ["Added input sanitization", "Added rate limiting"]}
 
-// 7. Validation (voting)
+// 5. Validation (voting)
 {"operation": "validate_idea", "session_id": "tt-abc123", "idea_id": "idea-1", "validation_criteria": ["Security concerns addressed", "Tests pass", "Documentation complete"]}
+
+// 5. Human approval (default required)
+{"operation": "set_human_approval", "session_id": "tt-abc123", "idea_id": "idea-1", "require_human_approval": false}
 
 // 6. Deploy
 {"operation": "deploy_idea", "session_id": "tt-abc123", "idea_id": "idea-1", "deploy_target": "ws-prod", "deploy_config": {"environment": "production"}}

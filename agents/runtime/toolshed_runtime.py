@@ -66,9 +66,11 @@ READ_ONLY_OPS = {"read", "list", "stat", "status", "list_vms", "host_stats", "qu
                   "get_agent_context", "get_staging", "get_staging_users", "list_templates", "preview",
                   "list_sessions", "list_ideas", "get_idea", "get_review", "get_deployment",
                   "get_session", "list_reviews", "get_review", "list_sessions", "list_ideas", "get_idea", "get_review", "get_deployment",
-                  "list_sessions", "list_ideas", "get_idea", "get_review", "get_deployment", "get_session", "list_reviews", "get_review",
                   "list_sessions", "list_ideas", "get_idea", "get_review", "get_deployment",
-                  "get_session", "list_reviews", "get_review", "list_sessions", "list_ideas", "get_idea", "get_review", "get_deployment"}
+                  "get_session", "list_reviews", "get_review",
+                  "list_sessions", "list_ideas", "get_idea", "get_review", "get_deployment",
+                  "get_session", "list_reviews", "get_review",
+                  "list_sessions", "list_ideas", "get_idea", "get_review", "get_deployment"}
 TRANSIENT_ERRORS = {tc.ERR_TIMEOUT}
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW: no console flash
 
