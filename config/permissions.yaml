@@ -42,9 +42,10 @@ roles:
       - agent_orchestrator
       - studio_producer
       - workflow_deployer
-      - think_tank
     # Held (Tree, 2026-09-27): pipeline_executor - never executes its steps yet;
     # model_gateway - sends sources to external LLM providers and costs money, Tree's call;
+    # think_tank - re-held 2026-10-04: after the 4fecaea rework every operation except
+    #   create_session returns 'not implemented'. Do not re-add without Tree's OK.
     allowed_targets: []
 
   # Remote, VM and cluster control. allowed_targets lists the machines /
