@@ -250,8 +250,15 @@ class BackendVia(RemoteCase):
 
     def test_arguments_are_quoted_for_the_remote_shell(self):
         fake = self.fake()
-        s.script("vm_lifecycle").run({"hypervisor": "kvm-via", "vm_name": "a b; reboot", "operation": "start"})
-        self.assertEqual(fake.calls[0]["args"][-1], "virsh -c qemu:///system start 'a b; reboot'")
+        hv, _ = tc.get_entry("hypervisors.yaml", "hypervisors", "kvm-via")
+        tc.run_backend(hv, ["virsh", "-c", "qemu:///system", "desc", "web", "a b; reboot"])
+        self.assertEqual(fake.calls[0]["args"][-1], "virsh -c qemu:///system desc web 'a b; reboot'")
+
+    def test_hostile_vm_names_never_reach_the_host(self):
+        fake = self.fake()
+        result = s.script("vm_lifecycle").run({"hypervisor": "kvm-via", "vm_name": "a b; reboot", "operation": "start"})
+        self.assertEqual(result["error_code"], tc.ERR_INVALID_INPUT)
+        self.assertEqual(fake.calls, [])
 
     def test_local_backend_without_cli_is_not_implemented(self):
         with mock.patch.object(tc, "which", lambda _: False):

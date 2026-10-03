@@ -1,0 +1,41 @@
+# Cloud images vm_lifecycle `create` can build VMs from.
+#
+# Every template must be verifiable - unverified images are refused:
+#   sha256: <64 hex>   (or sha512: <128 hex>)  a pinned hash, for a fixed image file
+#   checksums_url: https://...                 the distro's published checksum file for
+#   checksum_algo: sha256 | sha512             "current/latest" images (default sha256);
+#                                              the image's file name is looked up in it
+# url and checksums_url must be https. The verified image is cached in the storage
+# pool as toolshed-base-<name>.qcow2 and each VM gets its own disk backed by it.
+# os_variant is the `virt-install --os-variant` name; default_user is the account
+# cloud-init gives your ssh_keys to.
+
+vm_templates:
+  - name: ubuntu-22.04
+    url: https://cloud-images.ubuntu.com/jammy/current/jammy-server-cloudimg-amd64.img
+    checksums_url: https://cloud-images.ubuntu.com/jammy/current/SHA256SUMS
+    os_variant: ubuntu22.04
+    default_user: ubuntu
+
+  - name: ubuntu-24.04
+    url: https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img
+    checksums_url: https://cloud-images.ubuntu.com/noble/current/SHA256SUMS
+    os_variant: ubuntu24.04
+    default_user: ubuntu
+
+  - name: debian-12
+    url: https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-genericcloud-amd64.qcow2
+    checksums_url: https://cloud.debian.org/images/cloud/bookworm/latest/SHA512SUMS
+    checksum_algo: sha512
+    os_variant: debian12
+    default_user: debian
+
+  - name: rocky-9
+    url: https://download.rockylinux.org/pub/rocky/9/images/x86_64/Rocky-9-GenericCloud.latest.x86_64.qcow2
+    checksums_url: https://download.rockylinux.org/pub/rocky/9/images/x86_64/CHECKSUM
+    os_variant: rocky9
+    default_user: rocky
+
+# libvirt storage pool for the cached base images and the VM disks
+# (a hypervisors.yaml entry may override it with its own storage_pool).
+storage_pool: default
