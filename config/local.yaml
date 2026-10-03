@@ -17,3 +17,9 @@ local:
   max_tracked_processes: 100
   profile_cache_ttl_sec: 10
   offload_duration_threshold_sec: 60
+
+# Desktop launcher. check_for_updates: true lets it ask api.github.com once a day whether a newer
+# release exists (it only ever opens the release page; nothing is downloaded). Off by default -
+# the launcher makes no network requests unless you turn this on or use "Check for updates".
+launcher:
+  check_for_updates: false

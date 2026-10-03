@@ -17,6 +17,8 @@ import threading
 import time
 import traceback
 from pathlib import Path
+import urllib.request
+import urllib.error
 
 ROOT = Path(__file__).resolve().parents[1]
 os.environ.setdefault("TOOLSHED_ROOT", str(ROOT))
@@ -33,6 +35,13 @@ import toolshed_runtime as rt  # noqa: E402
 import pages as launcher_pages  # noqa: E402  (launcher/pages/*.py)
 import skill_form  # noqa: E402  (launcher/skill_form.py)
 from pages import windows_admin as windows_pages  # noqa: E402
+
+# Import theme system
+import theme as tm
+from theme import init_theme, get_colors, get_fonts, get_spacing
+
+# Import command palette
+from command_palette import init_command_palette
 
 IS_WIN = os.name == "nt"
 NO_WINDOW = rt.NO_WINDOW
@@ -97,15 +106,258 @@ def configured_names(filename, list_key):
     return [n for n in names if n and not str(n).startswith("example-")]
 
 
+# ------------------------------------------------------------------ version checking & auto-update
+
+CURRENT_VERSION = "0.9.0"
+VERSION_URL = "https://api.github.com/repos/Treesmurfzzzs/Toolshed/releases/latest"
+VERSION_CACHE_FILE = ROOT / "launcher" / "version_cache.json"
+UPDATE_CHECK_INTERVAL_HOURS = 24
+
+
+def update_check_enabled():
+    """True only if config/local.yaml sets launcher.check_for_updates: true (off by default)."""
+    section = rt.tc.load_config_section("local.yaml", "launcher")
+    return isinstance(section, dict) and section.get("check_for_updates") is True
+
+
+def check_for_updates(force=False):
+    """Check for updates from GitHub releases.
+    Returns (has_update, latest_version, release_url, release_notes) or (False, None, None, None)."""
+    # Check cache first unless forced
+    if not force and VERSION_CACHE_FILE.exists():
+        try:
+            cache = json.loads(VERSION_CACHE_FILE.read_text(encoding="utf-8"))
+            cache_time = cache.get("timestamp", 0)
+            if time.time() - cache_time < UPDATE_CHECK_INTERVAL_HOURS * 3600:
+                latest = cache.get("latest_version")
+                if latest and _version_greater(latest, CURRENT_VERSION):
+                    return True, latest, cache.get("release_url"), cache.get("release_notes")
+                return False, None, None, None
+        except Exception:
+            pass
+    
+    # Fetch from GitHub API
+    try:
+        req = urllib.request.Request(VERSION_URL, headers={"User-Agent": "Toolshed-Launcher"})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            latest_version = data.get("tag_name", "").lstrip("v")
+            release_url = data.get("html_url", "")
+            release_notes = data.get("body", "")
+            
+            # Cache the result
+            cache_data = {
+                "timestamp": time.time(),
+                "latest_version": latest_version,
+                "release_url": release_url,
+                "release_notes": release_notes,
+            }
+            VERSION_CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
+            VERSION_CACHE_FILE.write_text(json.dumps(cache_data, indent=2), encoding="utf-8")
+            
+            if _version_greater(latest_version, CURRENT_VERSION):
+                return True, latest_version, release_url, release_notes
+    except Exception:
+        pass
+    
+    return False, None, None, None
+
+
+def _version_greater(v1, v2):
+    """Compare version strings like '1.2.3' > '1.2.2'."""
+    try:
+        parts1 = [int(p) for p in v1.split(".")]
+        parts2 = [int(p) for p in v2.split(".")]
+        # Pad shorter with zeros
+        while len(parts1) < len(parts2):
+            parts1.append(0)
+        while len(parts2) < len(parts1):
+            parts2.append(0)
+        return parts1 > parts2
+    except Exception:
+        return False
+
+
+def show_update_dialog(app, latest_version, release_url, release_notes):
+    """Show update available dialog."""
+    top = tk.Toplevel(app)
+    top.title("Update Available")
+    top.geometry("500x400")
+    top.configure(bg=app.C["bg"])
+    top.transient(app)
+    top.grab_set()
+    
+    # Center on parent
+    app.update_idletasks()
+    x = app.winfo_rootx() + (app.winfo_width() // 2) - 250
+    y = app.winfo_rooty() + (app.winfo_height() // 2) - 200
+    top.geometry(f"+{x}+{y}")
+    
+    colors = get_colors()
+    fonts = get_fonts(os.name == "nt")
+    spacing = get_spacing()
+    
+    # Header
+    header = tk.Frame(top, bg=colors["primary"])
+    header.pack(fill="x")
+    tk.Label(header, text="🎉 Update Available!", bg=colors["primary"], fg="white",
+             font=fonts["title"]).pack(pady=spacing["xl"])
+    
+    # Version info
+    info = tk.Frame(top, bg=colors["bg"])
+    info.pack(fill="x", padx=spacing["xl"], pady=spacing["lg"])
+    tk.Label(info, text=f"Current: v{CURRENT_VERSION}", bg=colors["bg"], fg=colors["text_muted"],
+             font=fonts["ui"]).pack(anchor="w")
+    tk.Label(info, text=f"Latest:  v{latest_version}", bg=colors["bg"], fg=colors["success"],
+             font=fonts["ui_large_bold"]).pack(anchor="w", pady=(spacing["sm"], 0))
+    
+    # Release notes
+    tk.Label(top, text="What's New:", bg=colors["bg"], fg=colors["text"],
+             font=fonts["ui_bold"]).pack(anchor="w", padx=spacing["xl"])
+    
+    notes_frame = tk.Frame(top, bg=colors["bg"])
+    notes_frame.pack(fill="both", expand=True, padx=spacing["xl"], pady=(0, spacing["lg"]))
+    
+    notes_text = tk.Text(notes_frame, bg=colors["surface"], fg=colors["text"],
+                         font=fonts["ui"], relief="flat", bd=0,
+                         wrap="word", padx=spacing["md"], pady=spacing["md"])
+    notes_text.pack(fill="both", expand=True)
+    notes_text.insert("1.0", release_notes[:3000] if release_notes else "No release notes provided.")
+    notes_text.configure(state="disabled")
+    
+    # Buttons
+    btn_frame = tk.Frame(top, bg=colors["bg"])
+    btn_frame.pack(fill="x", padx=spacing["xl"], pady=spacing["xl"])
+    
+    def open_release():
+        import webbrowser
+        webbrowser.open(release_url)
+        top.destroy()
+    
+    def skip_version():
+        # Update cache to skip this version
+        cache_data = {
+            "timestamp": time.time(),
+            "latest_version": latest_version,
+            "release_url": release_url,
+            "release_notes": release_notes,
+            "skipped": True,
+        }
+        VERSION_CACHE_FILE.write_text(json.dumps(cache_data, indent=2), encoding="utf-8")
+        top.destroy()
+    
+    ModernButton(btn_frame, text="View Release", style="primary", command=open_release).pack(side="left", padx=spacing["sm"])
+    ModernButton(btn_frame, text="Remind Me Later", style="secondary", command=top.destroy).pack(side="left", padx=spacing["sm"])
+    ModernButton(btn_frame, text="Skip This Version", style="ghost", command=skip_version).pack(side="left", padx=spacing["sm"])
+
+
+# ------------------------------------------------------------------ page transitions
+
+class PageTransition:
+    """Smooth page transitions (cross-fade, slide)."""
+    
+    @staticmethod
+    def cross_fade(app, new_page_fn, duration=200):
+        """Cross-fade transition between pages."""
+        colors = get_colors()
+        main = app.main
+        
+        # Create overlay frame
+        overlay = tk.Frame(main, bg=app.C["bg"])
+        overlay.place(relx=0, rely=0, relwidth=1, relheight=1)
+        
+        # Fade out current content
+        def fade_out(step=0):
+            alpha = 1.0 - (step / 10)
+            # Tkinter doesn't support alpha on frames, use a different approach
+            # Just destroy and fade in new
+            if step >= 10:
+                # Clear and build new page
+                for w in main.winfo_children():
+                    w.destroy()
+                new_page_fn()
+                fade_in(0)
+                return
+            main.after(duration // 10, lambda: fade_out(step + 1))
+        
+        def fade_in(step=0):
+            if step >= 10:
+                overlay.destroy()
+                return
+            main.after(duration // 10, lambda: fade_in(step + 1))
+        
+        fade_out(0)
+    
+    @staticmethod
+    def slide(app, new_page_fn, direction="right", duration=250):
+        """Slide transition between pages."""
+        colors = get_colors()
+        main = app.main
+        
+        # Get current content
+        old_content = main
+        
+        # Create new content frame off-screen
+        new_frame = tk.Frame(main, bg=app.C["bg"])
+        new_page_fn()  # This builds into app.main
+        # Move the newly created content to new_frame
+        new_content = main.winfo_children()[-1] if main.winfo_children() else None
+        if new_content:
+            new_content.place(relx=1 if direction == "right" else -1, rely=0, relwidth=1, relheight=1)
+        
+        # Animate
+        steps = 15
+        step_duration = duration // steps
+        start_x = 1 if direction == "right" else -1
+        
+        def animate(step=0):
+            if step >= steps:
+                new_content.place(relx=0, rely=0, relwidth=1, relheight=1)
+                # Clean up old content
+                for w in old_content.winfo_children():
+                    if w != new_content:
+                        w.destroy()
+                return
+            
+            progress = step / steps
+            eased = 1 - (1 - progress) ** 3  # ease-out cubic
+            x = start_x * (1 - eased)
+            
+            if new_content:
+                new_content.place(relx=x, rely=0, relwidth=1, relheight=1)
+            
+            main.after(duration // steps, lambda: animate(step + 1))
+        
+        animate(0)
+    
+    @staticmethod
+    def instant(app, new_page_fn):
+        """Instant transition (no animation)."""
+        for w in app.main.winfo_children():
+            w.destroy()
+        new_page_fn()
+
+
 # ------------------------------------------------------------------ app
 
 class Launcher(tk.Tk):
     def __init__(self):
         super().__init__()
+        self.os = os  # the page modules read app.os.name
         self.title("Toolshed")
         self.geometry("1200x780")
         self.minsize(960, 620)
-        self.configure(bg=C["bg"])
+        
+        # Initialize theme system
+        self._theme = init_theme(ROOT)
+        self._apply_theme()
+        
+        # Transition system
+        # "instant" until the animations are fixed: slide/cross_fade assume a page is a single widget
+        # and keep animating widgets that the next navigation has already destroyed.
+        self._transition_type = "instant"  # "slide", "cross_fade", "instant"
+        self._last_page_id = "home"
+        
         self._set_icon()
         self.skills = rt.discover_skills()
         self.actor = rt.current_actor()
@@ -113,8 +365,32 @@ class Launcher(tk.Tk):
         self._queue = queue.Queue()
         self._styles()
         self._build_shell()
+        
+        # Initialize command palette
+        self._command_palette = init_command_palette(self)
+        self.bind_all("<Control-k>", lambda e: self._command_palette.show())
+        self.bind_all("<Control-K>", lambda e: self._command_palette.show())
+        
         self.after(100, self._poll)
         self.nav.selection_set("home")
+        
+        # The launcher makes no network requests on its own. The automatic update check is opt-in
+        # (config/local.yaml -> launcher.check_for_updates: true); "Check for updates" in the command
+        # palette always works because the user asked for it.
+        if update_check_enabled():
+            self.after(2000, self._check_for_updates_async)
+
+    def _apply_theme(self):
+        """Apply current theme colors to the window."""
+        colors = get_colors()
+        fonts = get_fonts(os.name == "nt")
+        self.configure(bg=colors["bg"])
+        # Update theme dict for backward compatibility
+        self.theme = {"C": colors, "UI": fonts["ui"][0], "MONO": fonts["mono"][0]}
+        # Backward compat: expose as attributes
+        self.C = colors
+        self.UI = fonts["ui"][0]
+        self.MONO = fonts["mono"][0]
 
     # ---- plumbing
     def _set_icon(self):
@@ -147,6 +423,146 @@ class Launcher(tk.Tk):
         except queue.Empty:
             pass
         self.after(100, self._poll)
+
+    def _check_for_updates_async(self):
+        """Check for updates in background thread."""
+        def check():
+            has_update, latest, url, notes = check_for_updates()
+            if has_update:
+                # Schedule UI update on main thread
+                self.after(0, lambda: show_update_dialog(self, latest, url, notes))
+        
+        threading.Thread(target=check, daemon=True).start()
+
+    def _verify_integrity(self):
+        """Verify installation integrity by checking file hashes."""
+        import hashlib
+        
+        # Files to verify (critical launcher files)
+        critical_files = [
+            "toolshed_launcher.pyw",
+            "theme.py",
+            "navigation.py",
+            "ui_components.py",
+            "shortcuts.py",
+            "command_palette.py",
+            "pages/__init__.py",
+            "pages/launchpad.py",
+            "pages/agents_manager.py",
+            "pages/workflows_visual.py",
+            "pages/projects.py",
+            "pages/mindmap.py",
+            "pages/health.py",
+            "pages/deploy_center.py",
+            "pages/activity_feed.py",
+            "pages/dashboard.py",
+        ]
+        
+        # Expected hashes (computed on first run or from manifest)
+        manifest_file = ROOT / "launcher" / "integrity_manifest.json"
+        
+        def compute_hash(filepath):
+            try:
+                with open(filepath, "rb") as f:
+                    return hashlib.sha256(f.read()).hexdigest()
+            except Exception:
+                return None
+        
+        if manifest_file.exists():
+            try:
+                manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+                expected_hashes = manifest.get("hashes", {})
+            except Exception:
+                expected_hashes = {}
+        else:
+            expected_hashes = {}
+        
+        # Compute current hashes
+        current_hashes = {}
+        missing = []
+        mismatched = []
+        
+        for rel_path in critical_files:
+            filepath = ROOT / "launcher" / rel_path
+            if filepath.exists():
+                current_hashes[rel_path] = compute_hash(filepath)
+                if rel_path in expected_hashes and expected_hashes[rel_path] != current_hashes[rel_path]:
+                    mismatched.append(rel_path)
+            else:
+                missing.append(rel_path)
+        
+        # If no manifest exists, create one
+        if not manifest_file.exists() or not expected_hashes:
+            manifest_data = {
+                "version": CURRENT_VERSION,
+                "created": time.time(),
+                "hashes": current_hashes,
+            }
+            manifest_file.write_text(json.dumps(manifest_data, indent=2), encoding="utf-8")
+            messagebox.showinfo("Toolshed", "Integrity manifest created.\nFuture launches will verify against this baseline.", parent=self)
+            return
+        
+        # Report results
+        if not missing and not mismatched:
+            messagebox.showinfo("Toolshed", "✅ Integrity check passed.\nAll critical files verified.", parent=self)
+        else:
+            msg = "⚠️ Integrity check found issues:\n\n"
+            if missing:
+                msg += f"Missing files ({len(missing)}):\n" + "\n".join(f"  • {f}" for f in missing) + "\n\n"
+            if mismatched:
+                msg += f"Modified files ({len(mismatched)}):\n" + "\n".join(f"  • {f}" for f in mismatched) + "\n\n"
+            msg += "Run 'Verify Installation Integrity' from Command Palette (Ctrl+K) to re-check."
+            messagebox.showwarning("Toolshed", msg, parent=self)
+
+    def _verify_dependencies(self):
+        """Verify all required and optional dependencies."""
+        deps = {
+            "required": [
+                ("PyYAML", "yaml", "PyYAML"),
+                ("Python 3.10+", None, None),
+            ],
+            "optional": [
+                ("psutil", "psutil", "psutil"),
+                ("PyInstaller", "PyInstaller", "PyInstaller"),
+            ],
+        }
+        
+        missing_required = []
+        missing_optional = []
+        
+        for name, import_name, pip_name in deps["required"]:
+            if import_name:
+                try:
+                    __import__(import_name)
+                except ImportError:
+                    missing_required.append((name, pip_name))
+            else:
+                # Python version check
+                if sys.version_info < (3, 10):
+                    missing_required.append((name, "python.org"))
+        
+        for name, import_name, pip_name in deps["optional"]:
+            try:
+                __import__(import_name)
+            except ImportError:
+                missing_optional.append((name, pip_name))
+        
+        if missing_required or missing_optional:
+            msg = "Dependency Check Results:\n\n"
+            if missing_required:
+                msg += "❌ Missing REQUIRED:\n"
+                for name, pip in missing_required:
+                    msg += f"  • {name} (pip install {pip})\n"
+                msg += "\n"
+            if missing_optional:
+                msg += "⚠️ Missing OPTIONAL:\n"
+                for name, pip in missing_optional:
+                    msg += f"  • {name} (pip install {pip})\n"
+                msg += "\n"
+            msg += "Run 'pip install -r requirements.txt' or use the Setup Tutorial."
+            messagebox.showwarning("Toolshed - Dependency Check", msg, parent=self)
+        else:
+            messagebox.showinfo("Toolshed", "✅ All dependencies satisfied.", parent=self)
 
     def _styles(self):
         s = ttk.Style(self)
@@ -260,44 +676,70 @@ class Launcher(tk.Tk):
         if not sel:
             return
         iid = sel[0]
-        for w in self.main.winfo_children():
-            w.destroy()
-        if iid in self.extra_pages:
-            return self.extra_pages[iid](self)
-        if iid == "home":
-            self.page_home()
-        elif iid == "tutorial":
-            self.page_tutorial()
-        elif iid == "environment":
-            self.page_environment()
-        elif iid == "audit":
-            self.page_audit()
-        elif iid == "skills":
-            self.page_home()
-        elif iid.startswith("cat:"):
-            self.nav.item(iid, open=True)
-            self.page_category(iid[4:])
-        elif iid.startswith("group:"):
-            self.nav.item(iid, open=True)
-            group = iid[6:]
-            self.page_category("local", names=[n for n in self.skills if self.skills[n]["category"] == "local"
-                                               and skill_form.local_group(n) == group], title=group)
-        elif iid.startswith("skill:"):
-            self.page_skill(iid[6:])
-        elif iid == "agents":
-            self.page_agent(next(iter(rt.AGENTS)))
-        elif iid.startswith("agent:"):
-            self.page_agent(iid[6:])
-        elif iid.startswith("notebook:"):
-            page = iid[9:]
-            if page == "sources":
+        
+        # Determine direction for slide transition
+        direction = "right"
+        if self._last_page_id and self._last_page_id != iid:
+            direction = "right"
+        
+        def build_new_page():
+            if iid in self.extra_pages:
+                return self.extra_pages[iid](self)
+            if iid == "home":
+                self.page_home()
+            elif iid == "tutorial":
+                self.page_tutorial()
+            elif iid == "environment":
+                self.page_environment()
+            elif iid == "audit":
+                self.page_audit()
+            elif iid == "skills":
+                self.page_home()
+            elif iid.startswith("cat:"):
+                self.nav.item(iid, open=True)
+                self.page_category(iid[4:])
+            elif iid.startswith("group:"):
+                self.nav.item(iid, open=True)
+                group = iid[6:]
+                self.page_category("local", names=[n for n in self.skills if self.skills[n]["category"] == "local"
+                                                   and skill_form.local_group(n) == group], title=group)
+            elif iid.startswith("skill:"):
+                self.page_skill(iid[6:])
+            elif iid == "agents":
+                self.page_agents()
+            elif iid.startswith("agent:"):
+                self.page_agent(iid[6:])
+            elif iid == "notebook":
                 self.page_sources()
-            elif page == "agents":
-                self.page_agents_notebook()
-            elif page == "workspaces":
-                self.page_workspaces()
-            elif page == "studio":
-                self.page_studio()
+            elif iid.startswith("notebook:"):
+                page = iid[9:]
+                if page == "sources":
+                    self.page_sources()
+                elif page == "agents":
+                    self.page_agents_notebook()
+                elif page == "workspaces":
+                    self.page_workspaces()
+                elif page == "studio":
+                    self.page_studio()
+            # New cognitive layer pages
+            elif iid == "agents-page":
+                self.page_agents()
+            elif iid == "workflows-page":
+                self.page_workflows()
+            elif iid == "projects-page":
+                self.page_projects()
+            elif iid == "mindmap-page":
+                self.page_mindmap()
+        
+        # Use transition
+        if self._transition_type == "slide":
+            PageTransition.slide(self, build_new_page, direction=direction)
+        elif self._transition_type == "cross_fade":
+            PageTransition.cross_fade(self, build_new_page)
+        else:
+            PageTransition.instant(self, build_new_page)
+        
+        self._last_page_id = iid
 
     # ---- widgets
     def header(self, title, subtitle=""):
@@ -371,51 +813,130 @@ class Launcher(tk.Tk):
 
     # ---- pages
     def page_home(self):
-        env = rt.environment_report()
-        req = [c for c in env if c["level"] == "required"]
-        self.header("Toolshed", "Run and deploy machine-control skills for Claude - this PC, remote hosts, "
-                                "VMs and clusters. Every run goes through its agent: permission check, "
-                                "execution, audit log.")
-        stats = tk.Frame(self.main, bg=C["bg"])
-        stats.pack(fill="x", padx=22)
-        n = len(self.skills)
-        for label, value, good in (
-                ("Skills", str(n), True),
-                ("Deployed to Claude Code", f"{deploy.deployed_count()} / {n}", deploy.deployed_count() == n),
-                ("Setup checks passing", f"{sum(c['ok'] for c in req)} / {len(req)}", all(c["ok"] for c in req)),
-                ("Audit entries", str(len(rt.tc.audit_query(limit=100000))), True)):
-            box = tk.Frame(stats, bg=C["card"], highlightthickness=1, highlightbackground=C["border"])
-            box.pack(side="left", fill="x", expand=True, padx=6, pady=6)
-            tk.Label(box, text=value, bg=C["card"], fg=C["text"] if good else C["warn"],
-                     font=(UI, 20, "bold")).pack(anchor="w", padx=16, pady=(12, 0))
-            tk.Label(box, text=label, bg=C["card"], fg=C["muted"]).pack(anchor="w", padx=16, pady=(0, 12))
+        """Show the modern launchpad - the cognitive hub."""
+        from pages.launchpad import build
+        build(self)
 
-        start = self.card(self.main)
-        tk.Label(start, text="Get started", bg=C["card"], font=(UI, 12, "bold")).pack(anchor="w", padx=16, pady=(12, 6))
-        row = tk.Frame(start, bg=C["card"])
-        row.pack(anchor="w", padx=12, pady=(0, 14))
-        ttk.Button(row, text="Open setup tutorial", style="Accent.TButton",
-                   command=lambda: self.goto("tutorial")).pack(side="left", padx=4)
-        ttk.Button(row, text="Deploy all skills to Claude Code", command=self.deploy_all).pack(side="left", padx=4)
-        ttk.Button(row, text="Open a terminal here", command=self.open_terminal_here).pack(side="left", padx=4)
-        ttk.Button(row, text="Open Toolshed folder", command=lambda: open_path(ROOT)).pack(side="left", padx=4)
+    def page_agents(self):
+        """Show the agents manager page."""
+        from pages.agents_manager import build
+        build(self)
 
-        lib = self.card(self.main, fill="both", expand=True, pady=(6, 24))
-        tk.Label(lib, text="Skill library", bg=C["card"], font=(UI, 12, "bold")).pack(anchor="w", padx=16, pady=(12, 4))
-        grid = tk.Frame(lib, bg=C["card"])
-        grid.pack(fill="both", expand=True, padx=12, pady=(0, 12))
-        for i, cat in enumerate(rt.CATEGORY_ORDER):
-            row_i, col = divmod(i, 3)
-            grid.columnconfigure(col, weight=1, uniform="cat")
-            colf = tk.Frame(grid, bg=C["card"])
-            colf.grid(row=row_i, column=col, sticky="nw", padx=4, pady=(0, 10))
-            tk.Label(colf, text=CATEGORY_LABELS[cat], bg=C["card"], fg=C["muted"],
-                     font=(UI, 9, "bold")).pack(anchor="w", pady=(4, 2))
-            for name, s in self.skills.items():
-                if s["category"] == cat:
-                    mark = "  ✓" if deploy.is_deployed(name) else ""
-                    ttk.Button(colf, text=name + mark, style="Link.TButton",
-                               command=lambda n=name: self.goto(f"skill:{n}")).pack(anchor="w")
+    def page_workflows(self):
+        """Show the workflows visual builder page."""
+        from pages.workflows_visual import build
+        build(self)
+
+    def page_projects(self):
+        """Show the projects page."""
+        from pages.projects import build
+        build(self)
+
+    def page_mindmap(self):
+        """Show the mindmap/cognitive graph page."""
+        from pages.mindmap import build
+        build(self)
+
+    def page_activity(self):
+        """Show the activity feed page."""
+        from pages.activity_feed import ActivityFeedPage
+        ActivityFeedPage(self)
+
+    def page_deploy_center(self):
+        """Show the deployment center page."""
+        from pages.deploy_center import DeployManagementPage
+        DeployManagementPage(self)
+
+    def page_health(self):
+        """Show the health page."""
+        from pages.health import build
+        build(self)
+
+    def toggle_theme(self):
+        """Toggle between light and dark mode."""
+        current = self._theme.current_mode
+        new_mode = "dark" if current == "light" else "light"
+        self._theme.mode = new_mode
+        self._apply_theme()
+        self._refresh_all_styles()
+        # Refresh current page
+        self._refresh_current_page()
+
+    def _refresh_all_styles(self):
+        """Refresh all ttk styles after theme change."""
+        self._styles()
+        # Force update of all widgets
+        self.update_idletasks()
+
+    def _refresh_current_page(self):
+        """Re-render the currently selected page."""
+        sel = self.nav.selection()
+        if sel:
+            iid = sel[0]
+            for w in self.main.winfo_children():
+                w.destroy()
+            if iid in self.extra_pages:
+                self.extra_pages[iid](self)
+            elif iid == "home":
+                self.page_home()
+            elif iid == "tutorial":
+                self.page_tutorial()
+            elif iid == "environment":
+                self.page_environment()
+            elif iid == "audit":
+                self.page_audit()
+            elif iid == "skills":
+                self.page_home()
+            elif iid.startswith("cat:"):
+                self.nav.item(iid, open=True)
+                self.page_category(iid[4:])
+            elif iid.startswith("group:"):
+                self.nav.item(iid, open=True)
+                group = iid[6:]
+                self.page_category("local", names=[n for n in self.skills if self.skills[n]["category"] == "local"
+                                                   and skill_form.local_group(n) == group], title=group)
+            elif iid.startswith("skill:"):
+                self.page_skill(iid[6:])
+            elif iid == "agents":
+                self.page_agent(next(iter(rt.AGENTS)))
+            elif iid.startswith("agent:"):
+                self.page_agent(iid[6:])
+            elif iid == "notebook":
+                self.page_sources()
+            elif iid.startswith("notebook:"):
+                page = iid[9:]
+                if page == "sources":
+                    self.page_sources()
+                elif page == "agents":
+                    self.page_agents_notebook()
+                elif page == "workspaces":
+                    self.page_workspaces()
+                elif page == "studio":
+                    self.page_studio()
+
+    def page_category(self, cat, names=None, title=None):
+        colors = get_colors()
+        fonts = get_fonts(os.name == "nt")
+        spacing = get_spacing()
+        
+        self.header(title or CATEGORY_LABELS.get(cat, cat),
+                    "Pick a skill to read its spec, run it, or deploy it to Claude Code.")
+        body = self.scroll_area()
+        for name, s in self.skills.items():
+            if s["category"] != cat or (names is not None and name not in names):
+                continue
+            c = ModernCard(body, elevated=True)
+            c.pack(fill="x", padx=spacing["sm"], pady=spacing["sm"])
+            
+            top = tk.Frame(c, bg=colors["surface"])
+            top.pack(fill="x", padx=spacing["lg"], pady=(spacing["lg"], spacing["md"]))
+            ModernButton(top, text=name, style="link",
+                         command=lambda n=name: self.goto(f"skill:{n}")).pack(side="left")
+            deployed = deploy.is_deployed(name)
+            tk.Label(top, text=f"{s['agent']}  ·  {'Deployed' if deployed else 'Not deployed'}",
+                     bg=colors["surface"], fg=colors["text_muted"], font=fonts["ui"]).pack(side="right")
+            tk.Label(c, text=" ".join(s["purpose"].split()), bg=colors["surface"], fg=colors["text"],
+                     justify="left", wraplength=820, font=fonts["ui"]).pack(anchor="w", padx=spacing["lg"], pady=(0, spacing["lg"]))
 
     def page_category(self, cat, names=None, title=None):
         self.header(title or CATEGORY_LABELS.get(cat, cat),
@@ -459,24 +980,35 @@ class Launcher(tk.Tk):
 
     def _tab_run(self, nb, s):
         tab = tk.Frame(nb, bg=C["card"])
+
+        # Header with view selector
         top = tk.Frame(tab, bg=C["card"])
         top.pack(fill="x", padx=14, pady=(12, 4))
         tk.Label(top, text="Payload", bg=C["card"], font=(UI, 10, "bold")).pack(side="left")
         tk.Label(top, text="   fields marked * are required", bg=C["card"], fg=C["muted"],
                  font=(UI, 9)).pack(side="left")
 
-        # Form and JSON views of one payload. The JSON editor is the source of truth: leaving the
-        # Form view writes into it, entering the Form view reads from it.
+        # Check if skill has complex params that benefit from wizard
+        has_wizard = self._skill_has_wizard(s)
+
+        # Three views: Form, Wizard (if applicable), JSON
         views = ttk.Notebook(tab)
         views.pack(fill="x", padx=14)
+
         form_tab = tk.Frame(views, bg=C["card"])
-        json_tab = tk.Frame(views, bg=C["card"])
         form = skill_form.PayloadForm(form_tab, self, s)
         form.frame.pack(fill="x", padx=6, pady=6)
+        views.add(form_tab, text="Form")
+
+        if has_wizard:
+            wizard_tab = tk.Frame(views, bg=C["card"])
+            self._build_wizard_tab(wizard_tab, s)
+            views.add(wizard_tab, text="Wizard")
+
+        json_tab = tk.Frame(views, bg=C["card"])
         editor_wrap, editor = self.text_box(json_tab, json.dumps(rt.example_payload(s), indent=2), height=8,
                                             readonly=False)
         editor_wrap.pack(fill="x")
-        views.add(form_tab, text="Form")
         views.add(json_tab, text="JSON")
 
         def editor_payload():
@@ -487,17 +1019,27 @@ class Launcher(tk.Tk):
 
         def sync(_event=None):
             try:
-                if views.index("current") == 0:            # entered Form: load it from the JSON
+                current = views.index("current")
+                if current == 0:            # entered Form: load it from the JSON
                     form.load(editor_payload())
+                elif has_wizard and current == 1:  # entered Wizard
+                    self._load_wizard_from_json(s, editor_payload())
                 else:                                      # entered JSON: write the form into it
-                    self.set_text(editor, json.dumps(form.dump(editor_payload()), indent=2), readonly=False)
+                    if views.index("current") == (1 if has_wizard else 0):
+                        data = form.dump(editor_payload())
+                    else:
+                        data = self._dump_wizard(s)
+                    self.set_text(editor, json.dumps(data, indent=2), readonly=False)
             except ValueError as e:
                 status.configure(text=f"Payload problem: {e}", fg=C["bad"])
         views.bind("<<NotebookTabChanged>>", sync)
 
         def reset():
-            self.set_text(editor, json.dumps(rt.example_payload(s), indent=2), readonly=False)
-            form.load(rt.example_payload(s))
+            example = rt.example_payload(s)
+            self.set_text(editor, json.dumps(example, indent=2), readonly=False)
+            form.load(example)
+            if has_wizard:
+                self._load_wizard_from_json(s, example)
         ttk.Button(top, text="Reset example", command=reset).pack(side="right")
 
         controls = tk.Frame(tab, bg=C["card"])
@@ -608,6 +1150,344 @@ class Launcher(tk.Tk):
         run_btn.configure(command=run)
         term_btn.configure(command=run_in_terminal)
         return tab
+
+    # ---- Wizard mode helpers ----------------------------------------------
+
+    # Skills that benefit from wizard-style guided input
+    WIZARD_SKILLS = {
+        "vm_lifecycle": {
+            "operations": {
+                "create": [
+                    {"key": "hypervisor", "label": "Hypervisor", "type": "combo", "source": "hypervisors"},
+                    {"key": "vm_name", "label": "VM Name", "type": "text", "required": True},
+                    {"key": "template", "label": "Template", "type": "combo", "source": "vm_templates", "required": True},
+                    {"key": "spec.vcpus", "label": "vCPUs", "type": "number", "required": True, "default": 2},
+                    {"key": "spec.memory_mb", "label": "Memory (MB)", "type": "number", "required": True, "default": 2048},
+                    {"key": "spec.disk_gb", "label": "Disk (GB)", "type": "number", "required": True, "default": 20},
+                    {"key": "spec.network", "label": "Network", "type": "combo", "source": "networks", "default": "default"},
+                    {"key": "ssh_keys", "label": "SSH Keys", "type": "textarea", "help": "One per line"},
+                    {"key": "packages", "label": "Packages to install", "type": "textarea", "help": "One per line"},
+                    {"key": "runcmd", "label": "Run commands on first boot", "type": "textarea", "help": "One per line"},
+                ],
+                "clone": [
+                    {"key": "hypervisor", "label": "Hypervisor", "type": "combo", "source": "hypervisors"},
+                    {"key": "template", "label": "Source VM", "type": "text", "required": True},
+                    {"key": "vm_name", "label": "New VM Name", "type": "text", "required": True},
+                ],
+                "start": [{"key": "hypervisor", "label": "Hypervisor", "type": "combo", "source": "hypervisors"},
+                          {"key": "vm_name", "label": "VM Name", "type": "text", "required": True}],
+                "stop": [{"key": "hypervisor", "label": "Hypervisor", "type": "combo", "source": "hypervisors"},
+                         {"key": "vm_name", "label": "VM Name", "type": "text", "required": True}],
+                "delete": [{"key": "hypervisor", "label": "Hypervisor", "type": "combo", "source": "hypervisors"},
+                           {"key": "vm_name", "label": "VM Name", "type": "text", "required": True},
+                           {"key": "confirm", "label": "Confirm deletion", "type": "bool", "required": True}],
+            }
+        },
+        "remote_shell": {
+            "operations": {
+                "": [  # default
+                    {"key": "machine", "label": "Remote Machine", "type": "combo", "source": "machines", "required": True},
+                    {"key": "command", "label": "Command", "type": "text", "required": True},
+                    {"key": "timeout_sec", "label": "Timeout (s)", "type": "number", "default": 60},
+                ]
+            }
+        },
+        "remote_filesystem": {
+            "operations": {
+                "": [
+                    {"key": "machine", "label": "Remote Machine", "type": "combo", "source": "machines", "required": True},
+                    {"key": "operation", "label": "Operation", "type": "combo", "values": ["list", "read", "write", "delete", "stat"], "required": True},
+                    {"key": "path", "label": "Remote Path", "type": "text", "required": True},
+                    {"key": "content", "label": "Content (for write)", "type": "textarea"},
+                ]
+            }
+        },
+        "cluster_job_dispatch": {
+            "operations": {
+                "": [
+                    {"key": "cluster", "label": "Cluster", "type": "combo", "source": "clusters", "required": True},
+                    {"key": "job_spec.image", "label": "Container Image", "type": "text", "required": True},
+                    {"key": "job_spec.command", "label": "Command", "type": "textarea"},
+                    {"key": "job_spec.env", "label": "Environment Variables", "type": "json"},
+                    {"key": "job_spec.resources", "label": "Resources (CPU/Memory)", "type": "json"},
+                ]
+            }
+        },
+        "agent_workflow_coordinator": {
+            "operations": {
+                "create": [
+                    {"key": "workflow_id", "label": "Workflow ID", "type": "text", "required": True},
+                    {"key": "definition.name", "label": "Workflow Name", "type": "text", "required": True},
+                    {"key": "definition.steps", "label": "Steps", "type": "json", "required": True},
+                ],
+                "": [
+                    {"key": "operation", "label": "Operation", "type": "combo", "values": ["create", "status", "cancel", "pause", "resume", "advance"], "required": True},
+                    {"key": "workflow_id", "label": "Workflow ID", "type": "text", "required": True},
+                ]
+            }
+        },
+    }
+
+    def _skill_has_wizard(self, skill):
+        """Check if a skill has wizard support."""
+        return skill["name"] in self.WIZARD_SKILLS
+
+    def _get_wizard_config(self, skill):
+        """Get wizard configuration for a skill."""
+        return self.WIZARD_SKILLS.get(skill["name"], {})
+
+    def _build_wizard_tab(self, parent, skill):
+        """Build the wizard tab for a skill."""
+        config = self._get_wizard_config(skill)
+        if not config:
+            tk.Label(parent, text="No wizard available for this skill", bg=C["card"], fg=C["muted"]).pack(pady=20)
+            return
+
+        # Operation selector for skills with multiple operations
+        self._wizard_vars = {}
+        self._wizard_widgets = {}
+
+        ops = config.get("operations", {})
+        if len(ops) > 1:
+            op_frame = tk.Frame(parent, bg=C["card"])
+            op_frame.pack(fill="x", padx=14, pady=(12, 8))
+            tk.Label(op_frame, text="Operation:", bg=C["card"], font=(UI, 10, "bold")).pack(side="left")
+            self._wizard_op_var = tk.StringVar(value=list(ops.keys())[0])
+            op_combo = ttk.Combobox(op_frame, textvariable=self._wizard_op_var,
+                                    values=list(ops.keys()), state="readonly", width=20)
+            op_combo.pack(side="left", padx=(8, 0))
+            op_combo.bind("<<ComboboxSelected>>", lambda e: self._refresh_wizard_fields(parent, skill))
+            self._wizard_widgets["op_combo"] = op_combo
+        else:
+            self._wizard_op_var = tk.StringVar(value=list(ops.keys())[0])
+
+        # Fields container
+        self._wizard_fields_frame = tk.Frame(parent, bg=C["card"])
+        self._wizard_fields_frame.pack(fill="both", expand=True, padx=14, pady=8)
+
+        # Help text
+        help_frame = tk.Frame(parent, bg=C["card"])
+        help_frame.pack(fill="x", padx=14, pady=(0, 12))
+        self._wizard_help = tk.Label(help_frame, text="", bg=C["card"], fg=C["muted"],
+                                     font=(UI, 9), wraplength=700, justify="left")
+        self._wizard_help.pack(anchor="w")
+
+        # Build initial fields
+        self._refresh_wizard_fields(parent, skill)
+
+    def _refresh_wizard_fields(self, parent, skill):
+        """Refresh wizard fields based on selected operation."""
+        config = self._get_wizard_config(skill)
+        op = self._wizard_op_var.get()
+        fields = config.get("operations", {}).get(op, config.get("operations", {}).get("", []))
+
+        # Clear existing
+        for widget in self._wizard_fields_frame.winfo_children():
+            widget.destroy()
+        self._wizard_vars.clear()
+
+        # Get dynamic values for combo sources
+        dynamic_values = self._get_dynamic_combo_values()
+
+        for field in fields:
+            self._create_wizard_field(self._wizard_fields_frame, field, dynamic_values)
+
+        # Update help text
+        if fields:
+            first_help = fields[0].get("help", "")
+            if first_help:
+                self._wizard_help.configure(text=first_help)
+            else:
+                self._wizard_help.configure(text="")
+        else:
+            self._wizard_help.configure(text="No fields for this operation")
+
+    def _get_dynamic_combo_values(self):
+        """Get dynamic values for combo boxes from config."""
+        values = {}
+        try:
+            # Hypervisors
+            hvs = rt.config_entries("hypervisors.yaml", "hypervisors")
+            if hvs:
+                values["hypervisors"] = [h for h in hvs if not h.startswith("example-")]
+
+            # Machines
+            machines = rt.config_entries("machines.yaml", "machines")
+            if machines:
+                values["machines"] = [m for m in machines if not m.startswith("example-")]
+
+            # Clusters
+            clusters = rt.config_entries("clusters.yaml", "clusters")
+            if clusters:
+                values["clusters"] = [c for c in clusters if not c.startswith("example-")]
+
+            # VM Templates
+            templates = rt.load_vm_templates()
+            if templates and templates.get("vm_templates"):
+                values["vm_templates"] = [t["name"] for t in templates["vm_templates"]]
+
+            # Networks (from libvirt)
+            values["networks"] = ["default", "bridge", "hostonly"]
+        except Exception:
+            pass
+        return values
+
+    def _create_wizard_field(self, parent, field, dynamic_values):
+        """Create a single wizard field widget."""
+        key = field["key"]
+        label = field.get("label", key)
+        field_type = field.get("type", "text")
+        required = field.get("required", False)
+        default = field.get("default", "")
+        help_text = field.get("help", "")
+        values = field.get("values", [])
+
+        # Get dynamic values if source specified
+        source = field.get("source")
+        if source and source in dynamic_values:
+            values = dynamic_values[source]
+
+        row = tk.Frame(parent, bg=C["card"])
+        row.pack(fill="x", pady=6)
+
+        # Label
+        label_text = label + (" *" if required else "")
+        tk.Label(row, text=label_text, bg=C["card"], font=(UI, 9, "bold" if required else "normal"),
+                 width=25, anchor="w").pack(side="left", padx=(0, 12))
+
+        var = tk.StringVar(value=str(default) if default else "")
+        self._wizard_vars[key] = var
+
+        # Create widget based on type
+        if field_type == "combo":
+            widget = ttk.Combobox(row, textvariable=var, values=values, state="readonly", width=40)
+            widget.pack(side="left", fill="x", expand=True)
+        elif field_type == "number":
+            widget = ttk.Entry(row, textvariable=var, width=15)
+            widget.pack(side="left")
+        elif field_type == "bool":
+            widget = ttk.Checkbutton(row, text="Yes", variable=var,
+                                     onvalue="true", offvalue="false")
+            widget.pack(side="left")
+            var.set("true" if default else "false")
+        elif field_type == "textarea":
+            widget = tk.Text(row, height=3, width=50, bg=C["code"], fg=C["text"],
+                             font=(MONO, 9), relief="flat", bd=1,
+                             highlightthickness=1, highlightbackground=C["border"])
+            widget.pack(side="left", fill="x", expand=True)
+            if default:
+                widget.insert("1.0", default)
+            # Store widget reference for text type
+            self._wizard_vars[key + "_widget"] = widget
+        elif field_type == "json":
+            widget = tk.Text(row, height=4, width=50, bg=C["code"], fg=C["text"],
+                             font=(MONO, 9), relief="flat", bd=1,
+                             highlightthickness=1, highlightbackground=C["border"])
+            widget.pack(side="left", fill="x", expand=True)
+            if default:
+                widget.insert("1.0", json.dumps(default, indent=2) if isinstance(default, dict) else str(default))
+            self._wizard_vars[key + "_widget"] = widget
+        else:  # text
+            widget = ttk.Entry(row, textvariable=var, width=50)
+            widget.pack(side="left", fill="x", expand=True)
+
+        # Bind help text
+        if help_text:
+            for w in [row, widget]:
+                w.bind("<Enter>", lambda e, h=help_text: self._wizard_help.configure(text=h))
+                w.bind("<Leave>", lambda e: self._wizard_help.configure(text=""))
+
+    def _load_wizard_from_json(self, skill, payload):
+        """Load wizard fields from JSON payload."""
+        config = self._get_wizard_config(skill)
+        op = self._wizard_op_var.get() if hasattr(self, '_wizard_op_var') else ""
+        fields = config.get("operations", {}).get(op, config.get("operations", {}).get("", []))
+
+        for field in fields:
+            key = field["key"]
+            value = self._get_nested(payload, key)
+            if value is not None:
+                if key in self._wizard_vars:
+                    var = self._wizard_vars[key]
+                    if field.get("type") == "bool":
+                        var.set("true" if value else "false")
+                    elif field.get("type") in ("textarea", "json"):
+                        widget = self._wizard_vars.get(key + "_widget")
+                        if widget:
+                            widget.delete("1.0", "end")
+                            if field.get("type") == "json" and isinstance(value, (dict, list)):
+                                widget.insert("1.0", json.dumps(value, indent=2))
+                            else:
+                                widget.insert("1.0", str(value))
+                    else:
+                        var.set(str(value))
+
+    def _dump_wizard(self, skill):
+        """Dump wizard fields to a payload dict."""
+        payload = {}
+        config = self._get_wizard_config(skill)
+        op = self._wizard_op_var.get() if hasattr(self, '_wizard_op_var') else ""
+        fields = config.get("operations", {}).get(op, config.get("operations", {}).get("", []))
+
+        # Add operation if multiple
+        if len(config.get("operations", {})) > 1:
+            payload["operation"] = op
+
+        for field in fields:
+            key = field["key"]
+            field_type = field.get("type", "text")
+
+            if field_type in ("textarea", "json"):
+                widget = self._wizard_vars.get(key + "_widget")
+                if widget:
+                    text = widget.get("1.0", "end").strip()
+                    if text:
+                        if field_type == "json":
+                            try:
+                                value = json.loads(text)
+                            except ValueError:
+                                value = text
+                        else:
+                            value = text
+                        self._set_nested(payload, key, value)
+            else:
+                var = self._wizard_vars.get(key)
+                if var:
+                    text = var.get().strip()
+                    if text:
+                        if field_type == "number":
+                            try:
+                                value = int(text) if "." not in text else float(text)
+                            except ValueError:
+                                value = text
+                        elif field_type == "bool":
+                            value = text == "true"
+                        else:
+                            value = text
+                        self._set_nested(payload, key, value)
+
+        return payload
+
+    def _get_nested(self, obj, path):
+        """Get nested value from dict using dot notation."""
+        keys = path.split(".")
+        current = obj
+        for k in keys:
+            if isinstance(current, dict) and k in current:
+                current = current[k]
+            else:
+                return None
+        return current
+
+    def _set_nested(self, obj, path, value):
+        """Set nested value in dict using dot notation."""
+        keys = path.split(".")
+        current = obj
+        for k in keys[:-1]:
+            if k not in current:
+                current[k] = {}
+            current = current[k]
+        current[keys[-1]] = value
 
     def _tab_spec(self, nb, s):
         tab = tk.Frame(nb, bg=C["card"])

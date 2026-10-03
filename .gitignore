@@ -7,6 +7,11 @@ __pycache__/
 *.pyc
 .pytest_cache/
 
+# launcher: generated on this machine
+launcher/version_cache.json
+launcher/integrity_manifest.json
+launcher/theme_config.json
+
 # app_packager output
 build/
 dist/

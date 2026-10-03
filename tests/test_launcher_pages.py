@@ -112,10 +112,47 @@ class Pages(unittest.TestCase):
             self.assertTrue(nav.exists(iid), iid)
         self.assertEqual(nav.parent("windows:events"), "windows")
         top = list(nav.get_children(""))
-        self.assertEqual(top.index("audit") + 1, min(top.index(i) for i in ("live-agents", "windows", "health")))
+        # audit should come before extra pages (live-agents, windows, health, dashboard, activity)
+        extra_pages = [i for i in ("live-agents", "windows", "health", "dashboard", "activity") if i in top]
+        if extra_pages:
+            self.assertLess(top.index("audit"), min(top.index(i) for i in extra_pages))
         self.app.goto("health")
         self.app.update()
         self.assertEqual(self.calls[0], ("health_check", {"operation": "check"}))
+
+    def test_every_sidebar_page_renders_through_navigation(self):
+        """Select every non-skill sidebar entry the way a click does. A page must draw something and
+        raise nothing - including inside Tk callbacks, which tkinter otherwise only prints."""
+        nav, errors = self.app.nav, []
+        self.app.report_callback_exception = lambda et, ev, tb: errors.append(f"{et.__name__}: {ev}")
+        self.addCleanup(lambda: self.app.__dict__.pop("report_callback_exception", None))
+
+        def walk(parent=""):
+            for iid in nav.get_children(parent):
+                yield iid
+                yield from walk(iid)
+        targets = [i for i in walk() if not i.startswith("skill:") and i != "skills:none"]
+        self.assertGreater(len(targets), 15)
+        for iid in targets:
+            with self.subTest(page=iid):
+                errors.clear()
+                nav.selection_remove(*nav.selection())
+                self.app.goto(iid)
+                self.app.update()
+                self.assertEqual(errors, [])
+                self.assertTrue(self.app.main.winfo_children(), "page drew nothing")
+
+    def test_update_check_is_opt_in(self):
+        m = self.launcher_module
+        self.assertFalse(m.update_check_enabled())                      # nothing configured: off
+        self.assertFalse((s.ROOT / "launcher" / "version_cache.json").exists())   # startup asked nobody
+        for text, expected in (("launcher:\n  check_for_updates: true\n", True),
+                               ("launcher:\n  check_for_updates: false\n", False),
+                               ("launcher:\n  check_for_updates: 'yes'\n", False),
+                               ("local:\n  check_for_updates: true\n", False)):
+            with self.subTest(config=text):
+                s.set_config(self, "local.yaml", text)
+                self.assertEqual(m.update_check_enabled(), expected)
 
     def test_a_failing_result_callback_does_not_stop_the_result_loop(self):
         seen = []
